@@ -67,7 +67,7 @@ abstract class SignBlockEntityMixin {
         if (s != null && hasActiveFormatting(s)) {
             return s;
         }
-        for (Component sibling : comp.toFlatList()) {
+        for (Component sibling : comp.getSiblings()) {
             Style sub = sibling.getStyle();
             if (sub != null && hasActiveFormatting(sub)) {
                 return sub;
