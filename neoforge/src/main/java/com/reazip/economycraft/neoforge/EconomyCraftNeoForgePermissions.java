@@ -1,11 +1,14 @@
 package com.reazip.economycraft.neoforge;
 
+import com.reazip.economycraft.util.CommandRequirement;
 import com.reazip.economycraft.util.EconomyPermissions;
 import com.reazip.economycraft.util.EconomyPermissions.Nodes;
 import com.reazip.economycraft.util.PermissionCompat;
+import net.minecraft.commands.CommandSourceStack;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.server.permission.PermissionAPI;
 import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
+import net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck;
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import net.neoforged.neoforge.server.permission.nodes.PermissionTypes;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +23,8 @@ public final class EconomyCraftNeoForgePermissions {
     private static final Map<String, PermissionNode<Boolean>> NODES = new HashMap<>();
 
     public static void bootstrap() {
+        CommandRequirement.setWrapper(requirement -> new NeoPermissionProviderCheck<>(
+                supplier -> requirement.test((CommandSourceStack) supplier)));
         NeoForge.EVENT_BUS.addListener(PermissionGatherEvent.Nodes.class, EconomyCraftNeoForgePermissions::registerNodes);
         install();
     }

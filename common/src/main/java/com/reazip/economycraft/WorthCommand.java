@@ -1,6 +1,6 @@
 package com.reazip.economycraft;
 
-import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -27,9 +27,9 @@ public final class WorthCommand {
                 .executes(WorthCommand::worthHand)
                 .then(argument("item", ItemArgument.item())
                         .executes(ctx -> worthItem(ctx.getSource(), ItemArgument.getItem(ctx, "item"), 1))
-                        .then(argument("amount", IntegerArgumentType.integer(1))
+                        .then(argument("amount", IntegerArgument.integer(1))
                                 .executes(ctx -> worthItem(ctx.getSource(), ItemArgument.getItem(ctx, "item"),
-                                        IntegerArgumentType.getInteger(ctx, "amount")))));
+                                        IntegerArgument.getInteger(ctx, "amount")))));
     }
 
     private static int worthHand(CommandContext<CommandSourceStack> ctx) {
