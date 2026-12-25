@@ -1,9 +1,9 @@
 package com.reazip.economycraft;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
-import com.mojang.brigadier.arguments.LongArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.IntegerArgument;
+import net.minecraft.commands.arguments.LongArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -226,23 +226,23 @@ public final class EconomyCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildToll(String rootName) {
         LiteralArgumentBuilder<CommandSourceStack> root = literal(rootName);
-        root.then(literal("create").then(argument("fee", LongArgumentType.longArg(1, EconomyManager.MAX))
-                .executes(ctx -> tollCommand(ctx.getSource(), "create", LongArgumentType.getLong(ctx,"fee")))));
-        root.then(literal("set").then(argument("fee", LongArgumentType.longArg(1, EconomyManager.MAX))
-                .executes(ctx -> tollCommand(ctx.getSource(), "set", LongArgumentType.getLong(ctx,"fee")))));
+        root.then(literal("create").then(argument("fee", LongArgument.longArg(1, EconomyManager.MAX))
+                .executes(ctx -> tollCommand(ctx.getSource(), "create", LongArgument.getLong(ctx,"fee")))));
+        root.then(literal("set").then(argument("fee", LongArgument.longArg(1, EconomyManager.MAX))
+                .executes(ctx -> tollCommand(ctx.getSource(), "set", LongArgument.getLong(ctx,"fee")))));
         root.then(literal("transfer").then(argument("player", GameProfileArgument.gameProfile())
                 .executes(ctx -> transferToll(ctx.getSource(), IdentityCompat.getArgAsPlayerRefs(ctx, "player")))));
         root.then(literal("share")
                 .then(literal("add").then(argument("player", GameProfileArgument.gameProfile())
-                        .then(argument("percent", IntegerArgumentType.integer(0, 100))
+                        .then(argument("percent", IntegerArgument.integer(0, 100))
                                 .executes(ctx -> tollShareCommand(ctx.getSource(), "add",
                                         IdentityCompat.getArgAsPlayerRefs(ctx, "player"),
-                                        IntegerArgumentType.getInteger(ctx, "percent"))))))
+                                        IntegerArgument.getInteger(ctx, "percent"))))))
                 .then(literal("set").then(argument("player", GameProfileArgument.gameProfile())
-                        .then(argument("percent", IntegerArgumentType.integer(0, 100))
+                        .then(argument("percent", IntegerArgument.integer(0, 100))
                                 .executes(ctx -> tollShareCommand(ctx.getSource(), "set",
                                         IdentityCompat.getArgAsPlayerRefs(ctx, "player"),
-                                        IntegerArgumentType.getInteger(ctx, "percent"))))))
+                                        IntegerArgument.getInteger(ctx, "percent"))))))
                 .then(literal("remove").then(argument("player", GameProfileArgument.gameProfile())
                         .executes(ctx -> tollShareCommand(ctx.getSource(), "remove",
                                 IdentityCompat.getArgAsPlayerRefs(ctx, "player"), 0))))
@@ -475,24 +475,24 @@ public final class EconomyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildBalance() {
         return literal("bal")
                 .executes(ctx -> showBalance(IdentityCompat.of(ctx.getSource().getPlayerOrException()), ctx.getSource()))
-                .then(argument("target", StringArgumentType.word())
+                .then(argument("target", StringArgument.word())
                         .suggests((ctx, builder) -> suggestPlayers(ctx.getSource(), builder))
-                        .executes(ctx -> showBalance(StringArgumentType.getString(ctx, "target"), ctx.getSource())));
+                        .executes(ctx -> showBalance(StringArgument.getString(ctx, "target"), ctx.getSource())));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildPay() {
         String payUsage = "/pay <player> <amount>";
         return literal("pay")
                 .executes(ctx -> usage(ctx.getSource(), payUsage))
-                .then(argument("player", StringArgumentType.word())
+                .then(argument("player", StringArgument.word())
                         .suggests((ctx, builder) -> suggestPlayers(ctx.getSource(), builder))
                         .executes(ctx -> usage(ctx.getSource(), payUsage))
-                        .then(argument("amount", StringArgumentType.greedyString())
+                        .then(argument("amount", StringArgument.greedyString())
                                 .executes(ctx -> {
-                                    Long amount = parseAmount(ctx.getSource(), StringArgumentType.getString(ctx, "amount"), 1, EconomyManager.maxBalance());
+                                    Long amount = parseAmount(ctx.getSource(), StringArgument.getString(ctx, "amount"), 1, EconomyManager.maxBalance());
                                     if (amount == null) return 0;
                                     return pay(ctx.getSource().getPlayerOrException(),
-                                            StringArgumentType.getString(ctx, "player"),
+                                            StringArgument.getString(ctx, "player"),
                                             amount, ctx.getSource());
                                 })));
     }
@@ -632,9 +632,9 @@ public final class EconomyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildAddMoney() {
         return literal("addmoney").requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                 .then(argument("targets", GameProfileArgument.gameProfile())
-                        .then(argument("amount", StringArgumentType.greedyString())
+                        .then(argument("amount", StringArgument.greedyString())
                                 .executes(ctx -> {
-                                    Long amount = parseAmount(ctx.getSource(), StringArgumentType.getString(ctx, "amount"), 1, EconomyManager.maxBalance());
+                                    Long amount = parseAmount(ctx.getSource(), StringArgument.getString(ctx, "amount"), 1, EconomyManager.maxBalance());
                                     if (amount == null) return 0;
                                     return addMoney(
                                             IdentityCompat.getArgAsPlayerRefs(ctx, "targets"),
@@ -646,9 +646,9 @@ public final class EconomyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildSetMoney() {
         return literal("setmoney").requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                 .then(argument("targets", GameProfileArgument.gameProfile())
-                        .then(argument("amount", StringArgumentType.greedyString())
+                        .then(argument("amount", StringArgument.greedyString())
                                 .executes(ctx -> {
-                                    Long amount = parseAmount(ctx.getSource(), StringArgumentType.getString(ctx, "amount"), 0, EconomyManager.maxBalance());
+                                    Long amount = parseAmount(ctx.getSource(), StringArgument.getString(ctx, "amount"), 0, EconomyManager.maxBalance());
                                     if (amount == null) return 0;
                                     return setMoney(
                                             IdentityCompat.getArgAsPlayerRefs(ctx, "targets"),
@@ -664,9 +664,9 @@ public final class EconomyCommands {
                                 IdentityCompat.getArgAsPlayerRefs(ctx, "targets"),
                                 null,
                                 ctx.getSource()))
-                        .then(argument("amount", StringArgumentType.greedyString())
+                        .then(argument("amount", StringArgument.greedyString())
                                 .executes(ctx -> {
-                                    Long amount = parseAmount(ctx.getSource(), StringArgumentType.getString(ctx, "amount"), 1, EconomyManager.maxBalance());
+                                    Long amount = parseAmount(ctx.getSource(), StringArgument.getString(ctx, "amount"), 1, EconomyManager.maxBalance());
                                     if (amount == null) return 0;
                                     return removeMoney(
                                             IdentityCompat.getArgAsPlayerRefs(ctx, "targets"),
@@ -892,41 +892,41 @@ public final class EconomyCommands {
                 .executes(ctx -> openAuction(ctx.getSource().getPlayerOrException(), ctx.getSource()))
                 .then(literal("list")
                         .executes(ctx -> usage(ctx.getSource(), "/" + command + " [list] <price> [<amount>] [<description>]"))
-                        .then(argument("price", LongArgumentType.longArg(1, EconomyManager.MAX))
+                        .then(argument("price", LongArgument.longArg(1, EconomyManager.MAX))
                                 .executes(ctx -> listAuctionItem(ctx.getSource().getPlayerOrException(),
-                                         LongArgumentType.getLong(ctx, "price"), -1, null,
+                                         LongArgument.getLong(ctx, "price"), -1, null,
                                          ctx.getSource()))
-                                .then(argument("amount", IntegerArgumentType.integer(1))
+                                .then(argument("amount", IntegerArgument.integer(1))
                                         .executes(ctx -> listAuctionItem(ctx.getSource().getPlayerOrException(),
-                                                 LongArgumentType.getLong(ctx, "price"),
-                                                 IntegerArgumentType.getInteger(ctx, "amount"), null,
+                                                 LongArgument.getLong(ctx, "price"),
+                                                 IntegerArgument.getInteger(ctx, "amount"), null,
                                                  ctx.getSource()))
-                                        .then(argument("description", StringArgumentType.greedyString())
+                                        .then(argument("description", StringArgument.greedyString())
                                                 .executes(ctx -> listAuctionItem(ctx.getSource().getPlayerOrException(),
-                                                         LongArgumentType.getLong(ctx, "price"),
-                                                         IntegerArgumentType.getInteger(ctx, "amount"),
-                                                         StringArgumentType.getString(ctx, "description"),
+                                                         LongArgument.getLong(ctx, "price"),
+                                                         IntegerArgument.getInteger(ctx, "amount"),
+                                                         StringArgument.getString(ctx, "description"),
                                                          ctx.getSource()))))))
-                .then(argument("price", LongArgumentType.longArg(1, EconomyManager.MAX))
+                .then(argument("price", LongArgument.longArg(1, EconomyManager.MAX))
                         .executes(ctx -> listAuctionItem(ctx.getSource().getPlayerOrException(),
-                                 LongArgumentType.getLong(ctx, "price"), -1, null,
+                                 LongArgument.getLong(ctx, "price"), -1, null,
                                  ctx.getSource()))
-                        .then(argument("amount", IntegerArgumentType.integer(1))
+                        .then(argument("amount", IntegerArgument.integer(1))
                                 .executes(ctx -> listAuctionItem(ctx.getSource().getPlayerOrException(),
-                                         LongArgumentType.getLong(ctx, "price"),
-                                         IntegerArgumentType.getInteger(ctx, "amount"), null,
+                                         LongArgument.getLong(ctx, "price"),
+                                         IntegerArgument.getInteger(ctx, "amount"), null,
                                          ctx.getSource()))
-                                .then(argument("description", StringArgumentType.greedyString())
+                                .then(argument("description", StringArgument.greedyString())
                                         .executes(ctx -> listAuctionItem(ctx.getSource().getPlayerOrException(),
-                                                 LongArgumentType.getLong(ctx, "price"),
-                                                 IntegerArgumentType.getInteger(ctx, "amount"),
-                                                 StringArgumentType.getString(ctx, "description"),
+                                                 LongArgument.getLong(ctx, "price"),
+                                                 IntegerArgument.getInteger(ctx, "amount"),
+                                                 StringArgument.getString(ctx, "description"),
                                                  ctx.getSource())))))
                 .then(literal("search")
                         .executes(ctx -> usage(ctx.getSource(), "/" + command + " search <query>"))
-                        .then(argument("query", StringArgumentType.greedyString())
+                        .then(argument("query", StringArgument.greedyString())
                                 .executes(ctx -> searchAuction(ctx.getSource().getPlayerOrException(),
-                                         StringArgumentType.getString(ctx, "query"),
+                                         StringArgument.getString(ctx, "query"),
                                          ctx.getSource()))));
     }
 
@@ -1031,18 +1031,18 @@ public final class EconomyCommands {
         return literal("shop")
                 .requires(CommandRequirement.create(src -> EconomyConfig.get().shop.enabled))
                 .executes(ctx -> openShop(ctx.getSource().getPlayerOrException(), ctx.getSource(), null))
-                .then(argument("category", StringArgumentType.greedyString())
+                .then(argument("category", StringArgument.greedyString())
                         .suggests((ctx, builder) -> suggestShopCategories(ctx.getSource(), builder))
                         .executes(ctx -> openShop(
                                 ctx.getSource().getPlayerOrException(),
                                 ctx.getSource(),
-                                StringArgumentType.getString(ctx, "category")
+                                StringArgument.getString(ctx, "category")
                         )))
                 .then(literal("search")
                         .executes(ctx -> usage(ctx.getSource(), "/shop search <query>"))
-                        .then(argument("query", StringArgumentType.greedyString())
+                        .then(argument("query", StringArgument.greedyString())
                                 .executes(ctx -> searchShop(ctx.getSource().getPlayerOrException(),
-                                        StringArgumentType.getString(ctx, "query"),
+                                        StringArgument.getString(ctx, "query"),
                                         ctx.getSource()))));
     }
 
@@ -1087,27 +1087,27 @@ public final class EconomyCommands {
                         .executes(ctx -> usage(ctx.getSource(), requestUsage))
                         .then(argument("item", ItemArgument.item())
                                 .executes(ctx -> usage(ctx.getSource(), requestUsage))
-                                .then(argument("amount", IntegerArgumentType.integer(1))
+                                .then(argument("amount", IntegerArgument.integer(1))
                                         .executes(ctx -> usage(ctx.getSource(), requestUsage))
-                                        .then(argument("price", LongArgumentType.longArg(1))
+                                        .then(argument("price", LongArgument.longArg(1))
                                                 .executes(ctx -> requestItem(ctx.getSource().getPlayerOrException(),
                                                         ItemArgument.getItem(ctx, "item"),
-                                                        IntegerArgumentType.getInteger(ctx, "amount"),
-                                                        LongArgumentType.getLong(ctx, "price"), null,
+                                                        IntegerArgument.getInteger(ctx, "amount"),
+                                                        LongArgument.getLong(ctx, "price"), null,
                                                         ctx.getSource()))
-                                                .then(argument("description", StringArgumentType.greedyString())
+                                                .then(argument("description", StringArgument.greedyString())
                                                         .executes(ctx -> requestItem(ctx.getSource().getPlayerOrException(),
                                                                 ItemArgument.getItem(ctx, "item"),
-                                                                IntegerArgumentType.getInteger(ctx, "amount"),
-                                                                LongArgumentType.getLong(ctx, "price"),
-                                                                StringArgumentType.getString(ctx, "description"),
+                                                                IntegerArgument.getInteger(ctx, "amount"),
+                                                                LongArgument.getLong(ctx, "price"),
+                                                                StringArgument.getString(ctx, "description"),
                                                                 ctx.getSource())))))))
                 .then(literal("search")
                         .requires(CommandRequirement.create(src -> EconomyConfig.get().orders.enabled))
                         .executes(ctx -> usage(ctx.getSource(), "/" + command + " search <query>"))
-                        .then(argument("query", StringArgumentType.greedyString())
+                        .then(argument("query", StringArgument.greedyString())
                                 .executes(ctx -> searchOrders(ctx.getSource().getPlayerOrException(),
-                                        StringArgumentType.getString(ctx, "query"),
+                                        StringArgument.getString(ctx, "query"),
                                         ctx.getSource()))));
     }
 
@@ -1218,15 +1218,15 @@ public final class EconomyCommands {
         return literal("offers")
                 .executes(ctx -> openOffersHub(ctx.getSource(), null, 0))
                 .then(literal("ah")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> openOffersHub(ctx.getSource(),
                                         NegotiationStore.Kind.AH,
-                                        IntegerArgumentType.getInteger(ctx, "id")))))
+                                        IntegerArgument.getInteger(ctx, "id")))))
                 .then(literal("order")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> openOffersHub(ctx.getSource(),
                                         NegotiationStore.Kind.ORDER,
-                                        IntegerArgumentType.getInteger(ctx, "id")))));
+                                        IntegerArgument.getInteger(ctx, "id")))));
     }
 
     private static int openOffersHub(CommandSourceStack source, @Nullable NegotiationStore.Kind kind, int targetId) {
@@ -1290,60 +1290,60 @@ public final class EconomyCommands {
                 .then(literal("new")
                         .executes(ctx -> newContract(ctx.getSource())))
                 .then(literal("view")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> viewContract(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "id")))))
+                                        IntegerArgument.getInteger(ctx, "id")))))
                 .then(literal("actions")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> openContractActions(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "id")))))
+                                        IntegerArgument.getInteger(ctx, "id")))))
                 .then(literal("accept")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> acceptContract(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "id")))))
+                                        IntegerArgument.getInteger(ctx, "id")))))
                 .then(literal("submit")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> submitContract(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "id"), null))
-                                .then(argument("notes", StringArgumentType.greedyString())
+                                        IntegerArgument.getInteger(ctx, "id"), null))
+                                .then(argument("notes", StringArgument.greedyString())
                                         .executes(ctx -> submitContract(ctx.getSource(),
-                                                IntegerArgumentType.getInteger(ctx, "id"),
-                                                StringArgumentType.getString(ctx, "notes"))))))
+                                                IntegerArgument.getInteger(ctx, "id"),
+                                                StringArgument.getString(ctx, "notes"))))))
                 .then(literal("approve")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> approveContract(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "id")))))
+                                        IntegerArgument.getInteger(ctx, "id")))))
                 .then(literal("revise")
-                        .then(argument("id", IntegerArgumentType.integer(1))
-                                .then(argument("reason", StringArgumentType.greedyString())
+                        .then(argument("id", IntegerArgument.integer(1))
+                                .then(argument("reason", StringArgument.greedyString())
                                         .executes(ctx -> reviseContract(ctx.getSource(),
-                                                IntegerArgumentType.getInteger(ctx, "id"),
-                                                StringArgumentType.getString(ctx, "reason"))))))
+                                                IntegerArgument.getInteger(ctx, "id"),
+                                                StringArgument.getString(ctx, "reason"))))))
                 .then(literal("cancel")
-                        .then(argument("id", IntegerArgumentType.integer(1))
+                        .then(argument("id", IntegerArgument.integer(1))
                                 .executes(ctx -> cancelContract(ctx.getSource(),
-                                        IntegerArgumentType.getInteger(ctx, "id")))))
+                                        IntegerArgument.getInteger(ctx, "id")))))
                 .then(literal("dispute")
-                        .then(argument("id", IntegerArgumentType.integer(1))
-                                .then(argument("reason", StringArgumentType.greedyString())
+                        .then(argument("id", IntegerArgument.integer(1))
+                                .then(argument("reason", StringArgument.greedyString())
                                         .executes(ctx -> disputeContract(ctx.getSource(),
-                                                IntegerArgumentType.getInteger(ctx, "id"),
-                                                StringArgumentType.getString(ctx, "reason"))))))
+                                                IntegerArgument.getInteger(ctx, "id"),
+                                                StringArgument.getString(ctx, "reason"))))))
                 .then(literal("admin")
                         .requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_CONTRACTS)))
                         .then(literal("list")
                                 .executes(ctx -> listContracts(ctx.getSource(), null))
-                                .then(argument("status", StringArgumentType.word())
+                                .then(argument("status", StringArgument.word())
                                         .executes(ctx -> listContracts(ctx.getSource(),
-                                                StringArgumentType.getString(ctx, "status")))))
+                                                StringArgument.getString(ctx, "status")))))
                         .then(literal("resolve")
-                                .then(argument("id", IntegerArgumentType.integer(1))
+                                .then(argument("id", IntegerArgument.integer(1))
                                         .then(literal("pay")
                                                 .executes(ctx -> resolveContract(ctx.getSource(),
-                                                        IntegerArgumentType.getInteger(ctx, "id"), true)))
+                                                        IntegerArgument.getInteger(ctx, "id"), true)))
                                         .then(literal("refund")
                                                 .executes(ctx -> resolveContract(ctx.getSource(),
-                                                        IntegerArgumentType.getInteger(ctx, "id"), false))))));
+                                                        IntegerArgument.getInteger(ctx, "id"), false))))));
     }
 
     private static int openContracts(CommandSourceStack source) {
@@ -1856,27 +1856,27 @@ public final class EconomyCommands {
         root.then(literal("status").executes(ctx -> showGossipStatus(ctx.getSource())));
         root.then(literal("dialogue")
                 .executes(ctx -> testIndividualDialogue(ctx.getSource(), "farmer"))
-                .then(argument("profession", StringArgumentType.word())
+                .then(argument("profession", StringArgument.word())
                         .suggests((ctx, builder) -> {
                             for (String profession : VILLAGER_PROFESSIONS) {
                                 builder.suggest(profession);
                             }
                             return builder.buildFuture();
                         })
-                        .executes(ctx -> testIndividualDialogue(ctx.getSource(), StringArgumentType.getString(ctx, "profession")))));
+                        .executes(ctx -> testIndividualDialogue(ctx.getSource(), StringArgument.getString(ctx, "profession")))));
         root.then(literal("reload").executes(ctx -> reloadGossip(ctx.getSource())));
         root.then(literal("memory")
                 .requires(CommandRequirement.create(EconomyPermissions::hasAnyAdmin))
-                .then(literal("inspect").then(argument("villager-uuid", StringArgumentType.word())
-                        .then(argument("player-uuid", StringArgumentType.word())
+                .then(literal("inspect").then(argument("villager-uuid", StringArgument.word())
+                        .then(argument("player-uuid", StringArgument.word())
                                 .executes(ctx -> inspectGossipMemory(ctx.getSource(),
-                                        StringArgumentType.getString(ctx, "villager-uuid"),
-                                        StringArgumentType.getString(ctx, "player-uuid"))))))
-                .then(literal("clear").then(argument("villager-uuid", StringArgumentType.word())
-                        .then(argument("player-uuid", StringArgumentType.word())
+                                        StringArgument.getString(ctx, "villager-uuid"),
+                                        StringArgument.getString(ctx, "player-uuid"))))))
+                .then(literal("clear").then(argument("villager-uuid", StringArgument.word())
+                        .then(argument("player-uuid", StringArgument.word())
                                 .executes(ctx -> clearGossipMemory(ctx.getSource(),
-                                        StringArgumentType.getString(ctx, "villager-uuid"),
-                                        StringArgumentType.getString(ctx, "player-uuid")))))));
+                                        StringArgument.getString(ctx, "villager-uuid"),
+                                        StringArgument.getString(ctx, "player-uuid")))))));
 
         return root;
     }
