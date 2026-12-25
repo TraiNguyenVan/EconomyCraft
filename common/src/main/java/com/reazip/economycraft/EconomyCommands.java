@@ -37,6 +37,7 @@ import net.minecraft.world.entity.player.Inventory;
 import org.slf4j.Logger;
 
 import java.util.*;
+import java.util.function.Predicate;
 
 import java.util.concurrent.CompletableFuture;
 import com.reazip.economycraft.auction.AuctionListing;
@@ -154,8 +155,11 @@ public final class EconomyCommands {
 
     private static void registerStandalone(CommandDispatcher<CommandSourceStack> dispatcher,
                                            LiteralArgumentBuilder<CommandSourceStack> command, String node) {
+        // Captured before requires() overwrites the builder's requirement; reading it lazily inside
+        // the lambda would recurse into the wrapper itself (StackOverflowError on first evaluation).
+        Predicate<CommandSourceStack> previous = command.getRequirement();
         command.requires(CommandRequirement.create(src ->
-                command.getRequirement().test(src)
+                previous.test(src)
                         && EconomyPermissions.checkCommand(src, node)
                         && EconomyConfig.get().commands.standalone));
         dispatcher.register(command);
@@ -163,8 +167,9 @@ public final class EconomyCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> withCommandPermission(
             LiteralArgumentBuilder<CommandSourceStack> command, String node) {
+        Predicate<CommandSourceStack> previous = command.getRequirement();
         command.requires(CommandRequirement.create(src ->
-                command.getRequirement().test(src) && EconomyPermissions.checkCommand(src, node)));
+                previous.test(src) && EconomyPermissions.checkCommand(src, node)));
         return command;
     }
 
