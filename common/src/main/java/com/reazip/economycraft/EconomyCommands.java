@@ -20,6 +20,7 @@ import com.reazip.economycraft.util.EconomyPermissions;
 import com.reazip.economycraft.util.EconomyPermissions.Nodes;
 import com.reazip.economycraft.util.IdentityCompat;
 import com.reazip.economycraft.util.ItemArgumentCompat;
+import com.reazip.economycraft.util.CommandRequirement;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.Commands;
@@ -80,86 +81,89 @@ public final class EconomyCommands {
         ));
 
         dispatcher.register(withCommandPermission(
-                buildBalance().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_BALANCE));
+                buildBalance().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_BALANCE));
         dispatcher.register(withCommandPermission(
-                buildPay().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_PAY));
+                buildPay().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_PAY));
         dispatcher.register(withCommandPermission(
-                SellCommand.register().requires(s -> EconomyConfig.get().commands.standalone && EconomyConfig.get().selling.enabled),
+                SellCommand.register().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone && EconomyConfig.get().selling.enabled)),
                 Nodes.COMMAND_SELL));
         registerStandalone(dispatcher, buildAuction("ah"), Nodes.COMMAND_AUCTION);
         registerStandalone(dispatcher, buildAuction("auction"), Nodes.COMMAND_AUCTION);
         registerStandalone(dispatcher, buildOffers(), Nodes.COMMAND_OFFERS);
         registerStandalone(dispatcher, buildShop(), Nodes.COMMAND_SHOP);
         dispatcher.register(withCommandPermission(
-                buildOrders("orders").requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_ORDERS));
+                buildOrders("orders").requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_ORDERS));
         dispatcher.register(withCommandPermission(
-                buildQuest().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_ORDERS));
+                buildQuest().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_ORDERS));
         registerStandalone(dispatcher, buildContracts(), Nodes.COMMAND_CONTRACTS);
         dispatcher.register(withCommandPermission(
-                buildDeliveries().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_DELIVERIES));
+                buildDeliveries().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_DELIVERIES));
         dispatcher.register(withCommandPermission(
-                buildDaily().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_DAILY));
+                buildDaily().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_DAILY));
         dispatcher.register(withCommandPermission(
-                buildTransactions().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_TRANSACTIONS));
+                buildTransactions().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_TRANSACTIONS));
         registerStandalone(dispatcher, buildToll("toll"), Nodes.COMMAND_TOLL);
         registerStandalone(dispatcher, buildTag(), Nodes.COMMAND_TAG);
         dispatcher.register(withCommandPermission(
-                buildJob().requires(s -> EconomyConfig.get().commands.standalone),
+                buildJob().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)),
                 Nodes.COMMAND_TAG));
         dispatcher.register(withCommandPermission(
-                buildParty().requires(s -> EconomyConfig.get().commands.standalone && EconomyConfig.get().factions.enabled),
+                buildParty().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone && EconomyConfig.get().factions.enabled)),
                 Nodes.COMMAND_TAG));
         dispatcher.register(withCommandPermission(
-                WorthCommand.register().requires(s ->
-                        EconomyConfig.get().commands.standalone && EconomyConfig.get().selling.worthEnabled),
+                WorthCommand.register().requires(CommandRequirement.create(s ->
+                        EconomyConfig.get().commands.standalone && EconomyConfig.get().selling.worthEnabled)),
                 Nodes.COMMAND_WORTH));
 
         dispatcher.register(
-                buildAddMoney().requires(src ->
+                buildAddMoney().requires(CommandRequirement.create(src ->
                         EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)
                                 && EconomyConfig.get().commands.standaloneAdmin
-                )
+                ))
         );
 
         dispatcher.register(
-                buildSetMoney().requires(src ->
+                buildSetMoney().requires(CommandRequirement.create(src ->
                         EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)
                                 && EconomyConfig.get().commands.standaloneAdmin
-                )
+                ))
         );
 
         dispatcher.register(
-                buildRemoveMoney().requires(src ->
+                buildRemoveMoney().requires(CommandRequirement.create(src ->
                         EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)
                                 && EconomyConfig.get().commands.standaloneAdmin
-                )
+                ))
         );
 
         dispatcher.register(
-                buildRemovePlayer().requires(src ->
+                buildRemovePlayer().requires(CommandRequirement.create(src ->
                         EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)
                                 && EconomyConfig.get().commands.standaloneAdmin
-                )
+                ))
         );
 
         dispatcher.register(
-                buildGossip().requires(src ->
+                buildGossip().requires(CommandRequirement.create(src ->
                         EconomyConfig.get().commands.standaloneAdmin && EconomyPermissions.hasAnyAdmin(src)
-                )
+                ))
         );
 
     }
 
     private static void registerStandalone(CommandDispatcher<CommandSourceStack> dispatcher,
                                            LiteralArgumentBuilder<CommandSourceStack> command, String node) {
-        withCommandPermission(command, node);
-        command.requires(command.getRequirement().and(src -> EconomyConfig.get().commands.standalone));
+        command.requires(CommandRequirement.create(src ->
+                command.getRequirement().test(src)
+                        && EconomyPermissions.checkCommand(src, node)
+                        && EconomyConfig.get().commands.standalone));
         dispatcher.register(command);
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> withCommandPermission(
             LiteralArgumentBuilder<CommandSourceStack> command, String node) {
-        command.requires(command.getRequirement().and(src -> EconomyPermissions.checkCommand(src, node)));
+        command.requires(CommandRequirement.create(src ->
+                command.getRequirement().test(src) && EconomyPermissions.checkCommand(src, node)));
         return command;
     }
 
@@ -175,15 +179,15 @@ public final class EconomyCommands {
 
         root.executes(ctx -> openHub(ctx.getSource()));
         root.then(literal("menu")
-                .requires(src -> EconomyPermissions.checkCommand(src, Nodes.COMMAND_MENU))
+                .requires(CommandRequirement.create(src -> EconomyPermissions.checkCommand(src, Nodes.COMMAND_MENU)))
                 .executes(ctx -> openHub(ctx.getSource())));
-        root.then(literal("admin").requires(EconomyPermissions::hasAnyAdmin)
+        root.then(literal("admin").requires(CommandRequirement.create(EconomyPermissions::hasAnyAdmin))
                 .executes(ctx -> openAdmin(ctx.getSource())));
 
         root.then(withCommandPermission(buildBalance(), Nodes.COMMAND_BALANCE));
         root.then(withCommandPermission(buildPay(), Nodes.COMMAND_PAY));
         root.then(withCommandPermission(
-                SellCommand.register().requires(s -> EconomyConfig.get().selling.enabled), Nodes.COMMAND_SELL));
+                SellCommand.register().requires(CommandRequirement.create(s -> EconomyConfig.get().selling.enabled)), Nodes.COMMAND_SELL));
         root.then(withCommandPermission(buildAuction("ah"), Nodes.COMMAND_AUCTION));
         root.then(withCommandPermission(buildAuction("auction"), Nodes.COMMAND_AUCTION));
         root.then(withCommandPermission(buildOffers(), Nodes.COMMAND_OFFERS));
@@ -198,12 +202,12 @@ public final class EconomyCommands {
         root.then(withCommandPermission(buildTag(), Nodes.COMMAND_TAG));
         root.then(withCommandPermission(buildJob(), Nodes.COMMAND_TAG));
         root.then(withCommandPermission(
-                buildParty().requires(s -> EconomyConfig.get().factions.enabled), Nodes.COMMAND_TAG));
+                buildParty().requires(CommandRequirement.create(s -> EconomyConfig.get().factions.enabled)), Nodes.COMMAND_TAG));
         root.then(withCommandPermission(
-                WorthCommand.register().requires(s -> EconomyConfig.get().selling.worthEnabled), Nodes.COMMAND_WORTH));
-        root.then(buildGossip().requires(EconomyPermissions::hasAnyAdmin));
+                WorthCommand.register().requires(CommandRequirement.create(s -> EconomyConfig.get().selling.worthEnabled)), Nodes.COMMAND_WORTH));
+        root.then(buildGossip().requires(CommandRequirement.create(EconomyPermissions::hasAnyAdmin)));
         root.then(literal("motd").executes(ctx -> showMotd(ctx.getSource())));
-        root.then(literal("reload").requires(EconomyPermissions::hasAnyAdmin)
+        root.then(literal("reload").requires(CommandRequirement.create(EconomyPermissions::hasAnyAdmin))
                 .executes(ctx -> reloadAll(ctx.getSource())));
 
         root.then(addMoney);
@@ -213,7 +217,7 @@ public final class EconomyCommands {
 
         if (selection != Commands.CommandSelection.DEDICATED) {
             root.then(literal("import")
-                    .requires(s -> EconomyCraft.canImportSharedFolder())
+                    .requires(CommandRequirement.create(s -> EconomyCraft.canImportSharedFolder()))
                     .executes(ctx -> importSharedFolder(ctx.getSource())));
         }
 
@@ -626,7 +630,7 @@ public final class EconomyCommands {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildAddMoney() {
-        return literal("addmoney").requires(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS))
+        return literal("addmoney").requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                 .then(argument("targets", GameProfileArgument.gameProfile())
                         .then(argument("amount", StringArgumentType.greedyString())
                                 .executes(ctx -> {
@@ -640,7 +644,7 @@ public final class EconomyCommands {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildSetMoney() {
-        return literal("setmoney").requires(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS))
+        return literal("setmoney").requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                 .then(argument("targets", GameProfileArgument.gameProfile())
                         .then(argument("amount", StringArgumentType.greedyString())
                                 .executes(ctx -> {
@@ -654,7 +658,7 @@ public final class EconomyCommands {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildRemoveMoney() {
-        return literal("removemoney").requires(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS))
+        return literal("removemoney").requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                 .then(argument("targets", GameProfileArgument.gameProfile())
                         .executes(ctx -> removeMoney(
                                 IdentityCompat.getArgAsPlayerRefs(ctx, "targets"),
@@ -672,7 +676,7 @@ public final class EconomyCommands {
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildRemovePlayer() {
-        return literal("removeplayer").requires(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS))
+        return literal("removeplayer").requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                 .then(argument("targets", GameProfileArgument.gameProfile())
                         .executes(ctx -> removePlayers(
                                 IdentityCompat.getArgAsPlayerRefs(ctx, "targets"),
@@ -884,7 +888,7 @@ public final class EconomyCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildAuction(String command) {
         return literal(command)
-                .requires(src -> EconomyConfig.get().auction.enabled)
+                .requires(CommandRequirement.create(src -> EconomyConfig.get().auction.enabled))
                 .executes(ctx -> openAuction(ctx.getSource().getPlayerOrException(), ctx.getSource()))
                 .then(literal("list")
                         .executes(ctx -> usage(ctx.getSource(), "/" + command + " [list] <price> [<amount>] [<description>]"))
@@ -1025,7 +1029,7 @@ public final class EconomyCommands {
 
     private static LiteralArgumentBuilder<CommandSourceStack> buildShop() {
         return literal("shop")
-                .requires(src -> EconomyConfig.get().shop.enabled)
+                .requires(CommandRequirement.create(src -> EconomyConfig.get().shop.enabled))
                 .executes(ctx -> openShop(ctx.getSource().getPlayerOrException(), ctx.getSource(), null))
                 .then(argument("category", StringArgumentType.greedyString())
                         .suggests((ctx, builder) -> suggestShopCategories(ctx.getSource(), builder))
@@ -1079,7 +1083,7 @@ public final class EconomyCommands {
         return literal(command)
                 .executes(ctx -> openOrders(ctx.getSource().getPlayerOrException(), ctx.getSource()))
                 .then(literal("request")
-                        .requires(src -> EconomyConfig.get().orders.enabled)
+                        .requires(CommandRequirement.create(src -> EconomyConfig.get().orders.enabled))
                         .executes(ctx -> usage(ctx.getSource(), requestUsage))
                         .then(argument("item", ItemArgument.item())
                                 .executes(ctx -> usage(ctx.getSource(), requestUsage))
@@ -1099,7 +1103,7 @@ public final class EconomyCommands {
                                                                 StringArgumentType.getString(ctx, "description"),
                                                                 ctx.getSource())))))))
                 .then(literal("search")
-                        .requires(src -> EconomyConfig.get().orders.enabled)
+                        .requires(CommandRequirement.create(src -> EconomyConfig.get().orders.enabled))
                         .executes(ctx -> usage(ctx.getSource(), "/" + command + " search <query>"))
                         .then(argument("query", StringArgumentType.greedyString())
                                 .executes(ctx -> searchOrders(ctx.getSource().getPlayerOrException(),
@@ -1279,7 +1283,7 @@ public final class EconomyCommands {
      */
     private static LiteralArgumentBuilder<CommandSourceStack> buildContracts() {
         return literal("contracts")
-                .requires(src -> EconomyConfig.get().contractsEnabled)
+                .requires(CommandRequirement.create(src -> EconomyConfig.get().contractsEnabled))
                 .executes(ctx -> openContracts(ctx.getSource()))
                 .then(literal("mine")
                         .executes(ctx -> openMyContracts(ctx.getSource())))
@@ -1326,7 +1330,7 @@ public final class EconomyCommands {
                                                 IntegerArgumentType.getInteger(ctx, "id"),
                                                 StringArgumentType.getString(ctx, "reason"))))))
                 .then(literal("admin")
-                        .requires(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_CONTRACTS))
+                        .requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_CONTRACTS)))
                         .then(literal("list")
                                 .executes(ctx -> listContracts(ctx.getSource(), null))
                                 .then(argument("status", StringArgumentType.word())
@@ -1663,7 +1667,7 @@ public final class EconomyCommands {
                     return 1;
                 })
                 .then(argument("player", GameProfileArgument.gameProfile())
-                        .requires(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS))
+                        .requires(CommandRequirement.create(src -> EconomyPermissions.checkAdmin(src, Nodes.ADMIN_PLAYERS)))
                         .executes(ctx -> {
                             ServerPlayer executor = tryGetPlayer(ctx.getSource());
                             EconomyManager eco = EconomyCraft.getManager(ctx.getSource().getServer());
@@ -1862,7 +1866,7 @@ public final class EconomyCommands {
                         .executes(ctx -> testIndividualDialogue(ctx.getSource(), StringArgumentType.getString(ctx, "profession")))));
         root.then(literal("reload").executes(ctx -> reloadGossip(ctx.getSource())));
         root.then(literal("memory")
-                .requires(EconomyPermissions::hasAnyAdmin)
+                .requires(CommandRequirement.create(EconomyPermissions::hasAnyAdmin))
                 .then(literal("inspect").then(argument("villager-uuid", StringArgumentType.word())
                         .then(argument("player-uuid", StringArgumentType.word())
                                 .executes(ctx -> inspectGossipMemory(ctx.getSource(),

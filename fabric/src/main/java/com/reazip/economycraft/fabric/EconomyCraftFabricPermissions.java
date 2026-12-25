@@ -1,6 +1,10 @@
 package com.reazip.economycraft.fabric;
 
+import com.reazip.economycraft.util.CommandRequirement;
 import com.reazip.economycraft.util.EconomyPermissions;
+import net.fabricmc.fabric.api.permission.v1.PermissionContext;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
+import net.minecraft.commands.CommandSourceStack;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -10,6 +14,10 @@ public final class EconomyCraftFabricPermissions {
     private EconomyCraftFabricPermissions() {}
 
     public static void install() {
+        CommandRequirement.setWrapper(requirement -> PermissionPredicates.custom(context -> {
+            CommandSourceStack source = context.get(PermissionContext.COMMAND_SOURCE_STACK);
+            return source != null && requirement.test(source);
+        }, false));
         MethodHandle check = resolveCheckHandle();
         if (check == null) return;
         EconomyPermissions.setBackend((source, node, fallback) -> {
