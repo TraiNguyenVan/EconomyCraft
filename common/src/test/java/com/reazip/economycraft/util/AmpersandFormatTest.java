@@ -60,7 +60,7 @@ class AmpersandFormatTest {
         Component comp = AmpersandFormat.parse("&1Blue text &2Green text");
         assertEquals("Blue text Green text", comp.getString());
 
-        List<Component> parts = comp.toFlatList();
+        List<Component> parts = comp.getSiblings();
         Component bluePart = parts.stream().filter(c -> c.getString().contains("Blue text ")).findFirst().orElseThrow();
         assertEquals(TextColor.fromLegacyFormat(ChatFormatting.DARK_BLUE), bluePart.getStyle().getColor());
 
@@ -74,7 +74,7 @@ class AmpersandFormatTest {
         Component comp = AmpersandFormat.parse("&1Blue text &rNormal text");
         assertEquals("Blue text Normal text", comp.getString());
 
-        List<Component> parts = comp.toFlatList();
+        List<Component> parts = comp.getSiblings();
         Component bluePart = parts.stream().filter(c -> c.getString().contains("Blue text ")).findFirst().orElseThrow();
         assertEquals(TextColor.fromLegacyFormat(ChatFormatting.DARK_BLUE), bluePart.getStyle().getColor());
 

@@ -37,7 +37,7 @@ class MotdFormatterTest {
         assertEquals("Visit https://github.com/TraiNguyenVan/EconomyCraft for updates", comp.getString());
 
         boolean foundUrlWithClickEvent = false;
-        for (Component sibling : comp.toFlatList()) {
+        for (Component sibling : comp.getSiblings()) {
             if ("https://github.com/TraiNguyenVan/EconomyCraft".equals(sibling.getString())) {
                 Style style = sibling.getStyle();
                 assertNotNull(style, "URL component should have a style");
