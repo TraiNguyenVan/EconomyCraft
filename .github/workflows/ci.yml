@@ -149,7 +149,16 @@ jobs:
             | jq -r --arg v "${API_VERSION}" 'if (map(select(.version_number == $v)) | length) > 0 then (map(select(.version_number == $v))[0].files | map(select(.primary)) | .[0].url) else (.[0].files | map(select(.primary)) | .[0].url) end')
           curl -fsSL -o server/mods/fabric-api.jar "${API_URL}"
 
-          find jars/build/fabric -name '*.jar' ! -name '*-sources*' -exec cp {} server/mods/ \;
+          # Artifact-internal layout is an upload implementation detail; pick the
+          # Fabric mod jar wherever it landed.
+          MOD_JARS=$(find jars -type f -name '*.jar' ! -name '*-sources*' ! -ipath '*neoforge*' || true)
+          if [ -z "${MOD_JARS}" ]; then
+            echo "::error::No Fabric mod jar found in the jars artifact"
+            find jars -type f -print
+            exit 1
+          fi
+          echo "${MOD_JARS}"
+          echo "${MOD_JARS}" | xargs -I{} cp {} server/mods/
           ls -la server server/mods
 
       - name: Prepare server
