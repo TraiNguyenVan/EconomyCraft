@@ -9,6 +9,7 @@ import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import net.neoforged.neoforge.server.permission.nodes.PermissionTypes;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.server.permission.handler.IPermissionSetSupplierExtension;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -23,10 +24,12 @@ public final class EconomyCraftNeoForgePermissions {
         install();
     }
 
+
     public static void registerNodes(PermissionGatherEvent.Nodes event) {
         register(event, Nodes.ADMIN, (permissions, uuid, ctx) -> {
             try {
-                ServerPlayer player = permissions == null ? null : permissions.get();
+                ServerPlayer player = permissions instanceof IPermissionSetSupplierExtension extension
+                        ? extension.player() : null;
                 return player != null && PermissionCompat.isAdmin(player);
             } catch (Exception ignored) {
                 return false;
@@ -36,7 +39,8 @@ public final class EconomyCraftNeoForgePermissions {
             if (node.equals(Nodes.ADMIN)) continue;
             register(event, node, (permissions, uuid, ctx) -> {
                 try {
-                    ServerPlayer player = permissions == null ? null : permissions.get();
+                    ServerPlayer player = permissions instanceof IPermissionSetSupplierExtension extension
+                        ? extension.player() : null;
                     return player != null && hasBlanketAdmin(player);
                 } catch (Exception ignored) {
                     return false;
