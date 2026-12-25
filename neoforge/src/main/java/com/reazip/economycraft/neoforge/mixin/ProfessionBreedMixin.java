@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Breeding hook, matching the Fabric mixin of the same name. No portable event covers breeding in 26.3, so
+ * Breeding hook, matching the Fabric mixin of the same name. No portable event covers breeding in 26.4.1, so
  * both loaders mix {@code Animal#setInLove} and {@code Animal#finalizeSpawnChildFromBreeding}.
  * See {@code ProfessionHooks#onAnimalFed} and {@code ProfessionHooks#onOffspringBred}.
  */

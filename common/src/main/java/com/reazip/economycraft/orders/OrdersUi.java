@@ -35,6 +35,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.inventory.Slot.Section;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.ItemLore;
@@ -1520,7 +1521,7 @@ public final class OrdersUi {
                 int r = i / 9;
                 int c = i % 9;
                 int idx = i;
-                this.addSlot(new Slot(container, i, 8 + c * 18, 18 + r * 18) {
+                this.addSlot(new Slot(container, i, 8 + c * 18, 18 + r * 18, Section.CONTAINER) {
                     @Override public boolean mayPlace(ItemStack stack) { return false; }
                     @Override public boolean mayPickup(Player player) {
                         return isDeliverySlot(idx) && super.mayPickup(player);

@@ -1,7 +1,6 @@
 package com.reazip.economycraft.fabric;
 
 import com.reazip.economycraft.util.EconomyPermissions;
-import net.minecraft.commands.SharedSuggestionProvider;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -25,8 +24,17 @@ public final class EconomyCraftFabricPermissions {
     private static MethodHandle resolveCheckHandle() {
         try {
             Class<?> permissionsClass = Class.forName("me.lucko.fabric.api.permissions.v0.Permissions");
-            return MethodHandles.publicLookup().findStatic(permissionsClass, "check",
-                    MethodType.methodType(boolean.class, SharedSuggestionProvider.class, String.class, boolean.class));
+            // Resolve the optional API without linking against its Minecraft parameter type:
+            // that type is not stable across supported Minecraft releases.
+            for (var method : permissionsClass.getMethods()) {
+                if (!method.getName().equals("check") || method.getReturnType() != boolean.class) continue;
+                Class<?>[] parameters = method.getParameterTypes();
+                if (parameters.length == 3 && parameters[0].isInterface()
+                        && parameters[1] == String.class && parameters[2] == boolean.class) {
+                    return MethodHandles.publicLookup().unreflect(method);
+                }
+            }
+            return null;
         } catch (ReflectiveOperationException | LinkageError e) {
             return null;
         }

@@ -8,7 +8,6 @@ import com.reazip.economycraft.PriceRegistry.PriceEntry;
 import com.reazip.economycraft.shop.ShopDisplay;
 import com.reazip.economycraft.util.ItemArgumentCompat;
 import net.minecraft.ChatFormatting;
-import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.item.ItemArgument;
 import net.minecraft.commands.arguments.item.ItemInput;
@@ -23,10 +22,10 @@ import static net.minecraft.commands.Commands.literal;
 public final class WorthCommand {
     private WorthCommand() {}
 
-    public static LiteralArgumentBuilder<CommandSourceStack> register(CommandBuildContext buildContext) {
+    public static LiteralArgumentBuilder<CommandSourceStack> register() {
         return literal("worth")
                 .executes(WorthCommand::worthHand)
-                .then(argument("item", ItemArgument.item(buildContext))
+                .then(argument("item", ItemArgument.item())
                         .executes(ctx -> worthItem(ctx.getSource(), ItemArgument.getItem(ctx, "item"), 1))
                         .then(argument("amount", IntegerArgumentType.integer(1))
                                 .executes(ctx -> worthItem(ctx.getSource(), ItemArgument.getItem(ctx, "item"),

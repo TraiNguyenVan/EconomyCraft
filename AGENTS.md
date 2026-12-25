@@ -51,10 +51,10 @@ vanilla client: no client mod, custom packets, or registered `MenuType`. UI uses
 
 ## Build and verification
 
-Minecraft 26.3 (Java 25) is the only supported target, for both Fabric and NeoForge. `mcTargets` in
+Minecraft 26.4.1 (Java 25) is the only supported target, for both Fabric and NeoForge. `mcTargets` in
 `build.gradle` holds exactly one entry; `-Pminecraft_version=<other>` fails fast rather than compiling
 against an unsupported API. Source sets are `main` plus the `modern` and `unobfuscated` compat forks;
-`test26_3` adds the 26.3-only tests.
+`test26_4_1` adds the 26.4.1-only tests.
 
 ```sh
 ./gradlew build                          # common tests + both loaders
@@ -63,7 +63,7 @@ against an unsupported API. Source sets are `main` plus the `modern` and `unobfu
 ./gradlew -Pfilter_platforms=neoforge :neoforge:build
 ```
 
-Common tests live in `common/src/test`; 26.3-only tests live in `common/src/test26_3`. CI (`.github/workflows/ci.yml`)
+Common tests live in `common/src/test`; 26.4.1-only tests live in `common/src/test26_4_1`. CI (`.github/workflows/ci.yml`)
 is the build authority: deployable jars come from Actions runs (PRs) or GitHub Releases (`v*` tags). Invoke Gradle
 locally only for the exceptional rollback case — expired artifact and no release; the commands above describe what
 CI runs.
@@ -75,7 +75,7 @@ CI runs.
 - A failed debit/refund is not always a no-op: the refund can fail with `MAX_BALANCE_EXCEEDED`. Do not update
   levy or rebate bookkeeping as if a failed debit succeeded.
 - When checking a vanilla hook, follow the call chain one level deeper and verify the actual signature and
-  checks. The 26.3 deobfuscated sources may be empty, requiring bytecode inspection.
+  checks. The 26.4.1 deobfuscated sources may be empty, requiring bytecode inspection.
 - Display helpers must not create balances. Never conjure an account from an unverified name.
 - The `/ah` buyer pays the tax; there is no seller-side listing fee.
 

@@ -9,6 +9,7 @@ import net.neoforged.neoforge.server.permission.events.PermissionGatherEvent;
 import net.neoforged.neoforge.server.permission.nodes.PermissionNode;
 import net.neoforged.neoforge.server.permission.nodes.PermissionTypes;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.server.permission.handler.IPermissionSetSupplierExtension;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -23,16 +24,34 @@ public final class EconomyCraftNeoForgePermissions {
         install();
     }
 
+
     public static void registerNodes(PermissionGatherEvent.Nodes event) {
-        register(event, Nodes.ADMIN, (player, uuid, ctx) -> player != null && PermissionCompat.isAdmin(player));
+        register(event, Nodes.ADMIN, (permissions, uuid, ctx) -> {
+            try {
+                ServerPlayer player = permissions instanceof IPermissionSetSupplierExtension extension
+                        ? extension.player() : null;
+                return player != null && PermissionCompat.isAdmin(player);
+            } catch (Exception ignored) {
+                return false;
+            }
+        });
         for (String node : Nodes.ADMIN_ALL) {
             if (node.equals(Nodes.ADMIN)) continue;
-            register(event, node, (player, uuid, ctx) -> player != null && hasBlanketAdmin(player));
+            register(event, node, (permissions, uuid, ctx) -> {
+                try {
+                    ServerPlayer player = permissions instanceof IPermissionSetSupplierExtension extension
+                        ? extension.player() : null;
+                    return player != null && hasBlanketAdmin(player);
+                } catch (Exception ignored) {
+                    return false;
+                }
+            });
         }
         for (String node : Nodes.COMMAND_ALL) {
             register(event, node, (player, uuid, ctx) -> true);
         }
     }
+
 
     private static boolean hasBlanketAdmin(ServerPlayer player) {
         PermissionNode<Boolean> adminNode = NODES.get(Nodes.ADMIN);

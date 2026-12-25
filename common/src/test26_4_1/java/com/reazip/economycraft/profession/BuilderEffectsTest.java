@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * removed outright rather than scaled, so a 45-minute timer took a Builder from +2 blocks to none at all
  * instead of down to +1.
  *
- * <p>Lives in the 26.3 source set rather than the plain one because touching {@code BuilderEffects} runs its
+ * <p>Lives in the 26.4.1 source set rather than the plain one because touching {@code BuilderEffects} runs its
  * class initialiser, which parses modifier ids against the game registries and so needs a bootstrap.
  *
  * <p>What this cannot cover: P4-T7 also asks for assertions on {@code blockInteractionRange()} itself. That

@@ -21,13 +21,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * event ({@code PlayerBlockBreakEvents.AFTER}) but NeoForge has no equivalent, so this watches the vanilla
  * method instead and credits only on a confirmed {@code true}.
  *
- * <p>26.3's {@code destroyBlock} takes just a {@code BlockPos} and looks the state up internally, so the state
+ * <p>26.4.1's {@code destroyBlock} takes just a {@code BlockPos} and looks the state up internally, so the state
  * is captured on the way in: by the time the method returns the block is already gone from the world, but the
  * captured value is what the crop age or ore check needs.
  */
 @Mixin(ServerPlayerGameMode.class)
 abstract class ProfessionBreakMixin {
-    // 'player' is the only field this mixin shadows. 26.3 declares it private final ServerPlayer, which
+    // 'player' is the only field this mixin shadows. 26.4.1 declares it protected final ServerPlayer, which
     // matches the @Final here; deriving the level from the player avoids shadowing the separate, non-final
     // 'level' field as well.
     @Shadow @Final private ServerPlayer player;

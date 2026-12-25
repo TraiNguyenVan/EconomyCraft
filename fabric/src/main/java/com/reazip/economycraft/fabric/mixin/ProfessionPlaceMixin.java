@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Placement hook for Builder and Farmer progress.
  *
- * <p>Neither portable layer covers this: Fabric API 0.160.5+26.3 ships {@code PlayerBlockBreakEvents} but no
+ * <p>Neither portable layer covers this: Fabric API 0.170.1+26.4.1 ships {@code PlayerBlockBreakEvents} but no
  * placement counterpart, and Architectury's {@code BlockEvent.PLACE} fires <em>before</em> the block lands, so
  * crediting there would pay out on attempts that place nothing. {@code BlockItem#place} is the one vanilla
  * method both loaders agree on and its result says whether anything was actually placed.

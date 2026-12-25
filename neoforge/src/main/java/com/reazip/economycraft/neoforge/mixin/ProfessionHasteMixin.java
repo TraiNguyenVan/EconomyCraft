@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(ServerPlayerGameMode.class)
 abstract class ProfessionHasteMixin {
-    // 'player' is declared private final ServerPlayer in 26.3, which matches the @Final here.
+    // 'player' is declared protected final ServerPlayer in 26.4.1, which matches the @Final here.
     @Shadow @Final private ServerPlayer player;
 
     @Inject(method = "incrementDestroyProgress", at = @At("RETURN"))
