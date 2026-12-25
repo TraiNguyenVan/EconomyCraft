@@ -20,6 +20,7 @@ import com.reazip.economycraft.util.EconomyPermissions;
 import com.reazip.economycraft.util.EconomyPermissions.Nodes;
 import com.reazip.economycraft.util.IdentityCompat;
 import com.reazip.economycraft.util.ItemArgumentCompat;
+import com.reazip.economycraft.util.SuggestionCompat;
 import com.reazip.economycraft.util.CommandRequirement;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
@@ -476,7 +477,7 @@ public final class EconomyCommands {
         return literal("bal")
                 .executes(ctx -> showBalance(IdentityCompat.of(ctx.getSource().getPlayerOrException()), ctx.getSource()))
                 .then(argument("target", StringArgument.word())
-                        .suggests((ctx, builder) -> suggestPlayers(ctx.getSource(), builder))
+                        .suggests(SuggestionCompat.suggests((ctx, builder) -> suggestPlayers(ctx.getSource(), builder)))
                         .executes(ctx -> showBalance(StringArgument.getString(ctx, "target"), ctx.getSource())));
     }
 
@@ -485,7 +486,7 @@ public final class EconomyCommands {
         return literal("pay")
                 .executes(ctx -> usage(ctx.getSource(), payUsage))
                 .then(argument("player", StringArgument.word())
-                        .suggests((ctx, builder) -> suggestPlayers(ctx.getSource(), builder))
+                        .suggests(SuggestionCompat.suggests((ctx, builder) -> suggestPlayers(ctx.getSource(), builder)))
                         .executes(ctx -> usage(ctx.getSource(), payUsage))
                         .then(argument("amount", StringArgument.greedyString())
                                 .executes(ctx -> {
@@ -1032,7 +1033,7 @@ public final class EconomyCommands {
                 .requires(CommandRequirement.create(src -> EconomyConfig.get().shop.enabled))
                 .executes(ctx -> openShop(ctx.getSource().getPlayerOrException(), ctx.getSource(), null))
                 .then(argument("category", StringArgument.greedyString())
-                        .suggests((ctx, builder) -> suggestShopCategories(ctx.getSource(), builder))
+                        .suggests(SuggestionCompat.suggests((ctx, builder) -> suggestShopCategories(ctx.getSource(), builder)))
                         .executes(ctx -> openShop(
                                 ctx.getSource().getPlayerOrException(),
                                 ctx.getSource(),
@@ -1857,12 +1858,12 @@ public final class EconomyCommands {
         root.then(literal("dialogue")
                 .executes(ctx -> testIndividualDialogue(ctx.getSource(), "farmer"))
                 .then(argument("profession", StringArgument.word())
-                        .suggests((ctx, builder) -> {
+                        .suggests(SuggestionCompat.suggests((ctx, builder) -> {
                             for (String profession : VILLAGER_PROFESSIONS) {
                                 builder.suggest(profession);
                             }
                             return builder.buildFuture();
-                        })
+                        }))
                         .executes(ctx -> testIndividualDialogue(ctx.getSource(), StringArgument.getString(ctx, "profession")))));
         root.then(literal("reload").executes(ctx -> reloadGossip(ctx.getSource())));
         root.then(literal("memory")
