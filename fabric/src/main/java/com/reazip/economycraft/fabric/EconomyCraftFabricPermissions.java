@@ -29,7 +29,7 @@ public final class EconomyCraftFabricPermissions {
             for (var method : permissionsClass.getMethods()) {
                 if (!method.getName().equals("check") || method.getReturnType() != boolean.class) continue;
                 Class<?>[] parameters = method.getParameterTypes();
-                if (parameters.length == 3 && parameters[0].getName().equals("net.minecraft.commands.CommandSourceStack")
+                if (parameters.length == 3 && parameters[0].isInterface()
                         && parameters[1] == String.class && parameters[2] == boolean.class) {
                     return MethodHandles.publicLookup().unreflect(method);
                 }
