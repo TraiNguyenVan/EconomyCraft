@@ -40,7 +40,7 @@ public final class EconomyCraftNeoForgePermissions {
         }
     }
 
-    private static ServerPlayer playerFrom(PermissionNode.PermissionResolver.PermissionSetSupplier permissions) {
+    private static ServerPlayer playerFrom(java.util.function.Supplier<ServerPlayer> permissions) {
         if (permissions == null) return null;
         try {
             return permissions.get();
