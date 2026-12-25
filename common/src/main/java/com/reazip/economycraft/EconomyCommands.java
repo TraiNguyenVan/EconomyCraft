@@ -91,7 +91,7 @@ public final class EconomyCommands {
         registerStandalone(dispatcher, buildOffers(), Nodes.COMMAND_OFFERS);
         registerStandalone(dispatcher, buildShop(), Nodes.COMMAND_SHOP);
         dispatcher.register(withCommandPermission(
-                buildOrders("orders", buildContext).requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_ORDERS));
+                buildOrders("orders").requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_ORDERS));
         dispatcher.register(withCommandPermission(
                 buildQuest().requires(s -> EconomyConfig.get().commands.standalone), Nodes.COMMAND_ORDERS));
         registerStandalone(dispatcher, buildContracts(), Nodes.COMMAND_CONTRACTS);
@@ -110,7 +110,7 @@ public final class EconomyCommands {
                 buildParty().requires(s -> EconomyConfig.get().commands.standalone && EconomyConfig.get().factions.enabled),
                 Nodes.COMMAND_TAG));
         dispatcher.register(withCommandPermission(
-                WorthCommand.register(buildContext).requires(s ->
+                WorthCommand.register().requires(s ->
                         EconomyConfig.get().commands.standalone && EconomyConfig.get().selling.worthEnabled),
                 Nodes.COMMAND_WORTH));
 
@@ -188,7 +188,7 @@ public final class EconomyCommands {
         root.then(withCommandPermission(buildAuction("auction"), Nodes.COMMAND_AUCTION));
         root.then(withCommandPermission(buildOffers(), Nodes.COMMAND_OFFERS));
         root.then(withCommandPermission(buildShop(), Nodes.COMMAND_SHOP));
-        root.then(withCommandPermission(buildOrders("orders", buildContext), Nodes.COMMAND_ORDERS));
+        root.then(withCommandPermission(buildOrders("orders"), Nodes.COMMAND_ORDERS));
         root.then(withCommandPermission(buildQuest(), Nodes.COMMAND_ORDERS));
         root.then(withCommandPermission(buildContracts(), Nodes.COMMAND_CONTRACTS));
         root.then(withCommandPermission(buildDeliveries(), Nodes.COMMAND_DELIVERIES));
@@ -200,7 +200,7 @@ public final class EconomyCommands {
         root.then(withCommandPermission(
                 buildParty().requires(s -> EconomyConfig.get().factions.enabled), Nodes.COMMAND_TAG));
         root.then(withCommandPermission(
-                WorthCommand.register(buildContext).requires(s -> EconomyConfig.get().selling.worthEnabled), Nodes.COMMAND_WORTH));
+                WorthCommand.register().requires(s -> EconomyConfig.get().selling.worthEnabled), Nodes.COMMAND_WORTH));
         root.then(buildGossip().requires(EconomyPermissions::hasAnyAdmin));
         root.then(literal("motd").executes(ctx -> showMotd(ctx.getSource())));
         root.then(literal("reload").requires(EconomyPermissions::hasAnyAdmin)
@@ -1074,14 +1074,14 @@ public final class EconomyCommands {
         }
     }
 
-    private static LiteralArgumentBuilder<CommandSourceStack> buildOrders(String command, CommandBuildContext buildContext) {
+    private static LiteralArgumentBuilder<CommandSourceStack> buildOrders(String command) {
         String requestUsage = "/" + command + " request <item> <amount> <price> [<description>]";
         return literal(command)
                 .executes(ctx -> openOrders(ctx.getSource().getPlayerOrException(), ctx.getSource()))
                 .then(literal("request")
                         .requires(src -> EconomyConfig.get().orders.enabled)
                         .executes(ctx -> usage(ctx.getSource(), requestUsage))
-                        .then(argument("item", ItemArgument.item(buildContext))
+                        .then(argument("item", ItemArgument.item())
                                 .executes(ctx -> usage(ctx.getSource(), requestUsage))
                                 .then(argument("amount", IntegerArgumentType.integer(1))
                                         .executes(ctx -> usage(ctx.getSource(), requestUsage))

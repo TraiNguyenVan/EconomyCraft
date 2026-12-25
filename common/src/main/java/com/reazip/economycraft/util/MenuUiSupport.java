@@ -19,6 +19,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.inventory.Slot.Section;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -273,7 +274,7 @@ public final class MenuUiSupport {
     }
 
     public static Slot lockedSlot(Container container, int index, int x, int y) {
-        return new Slot(container, index, x, y) {
+        return new Slot(container, index, x, y, Section.CONTAINER) {
             @Override public boolean mayPickup(Player player) { return false; }
             @Override public boolean mayPlace(ItemStack stack) { return false; }
         };
@@ -310,7 +311,7 @@ public final class MenuUiSupport {
         for (int i = 0; i < slotCount; i++) {
             int r = i / 9;
             int c = i % 9;
-            slots.add(new Slot(container, i, GRID_LEFT + c * SLOT_SIZE, GRID_TOP + r * SLOT_SIZE) {
+            slots.add(new Slot(container, i, GRID_LEFT + c * SLOT_SIZE, GRID_TOP + r * SLOT_SIZE, Section.CONTAINER) {
                 @Override public boolean mayPlace(ItemStack stack) { return mayPlace.test(stack); }
             });
         }
@@ -321,11 +322,11 @@ public final class MenuUiSupport {
         List<Slot> slots = new ArrayList<>(36);
         for (int r = 0; r < 3; r++) {
             for (int c = 0; c < 9; c++) {
-                slots.add(new Slot(inv, c + r * 9 + 9, GRID_LEFT + c * SLOT_SIZE, y + r * SLOT_SIZE));
+                slots.add(new Slot(inv, c + r * 9 + 9, GRID_LEFT + c * SLOT_SIZE, y + r * SLOT_SIZE, Section.INVENTORY));
             }
         }
         for (int c = 0; c < 9; c++) {
-            slots.add(new Slot(inv, c, GRID_LEFT + c * SLOT_SIZE, y + 58));
+            slots.add(new Slot(inv, c, GRID_LEFT + c * SLOT_SIZE, y + 58, Section.HOTBAR));
         }
         return slots;
     }
