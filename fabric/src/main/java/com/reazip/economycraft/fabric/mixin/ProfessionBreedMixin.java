@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Breeding hook. No loader-neutral event exists for breeding in 26.3 (Architectury ships taming but not
+ * Breeding hook. No loader-neutral event exists for breeding in 26.4.1 (Architectury ships taming but not
  * breeding, and Fabric API has no {@code AnimalBreed} event), so the portable layer cannot cover this one and
  * each loader mixes {@code Animal#setInLove} and {@code Animal#finalizeSpawnChildFromBreeding}.
  * See {@code ProfessionHooks#onAnimalFed} and {@code ProfessionHooks#onOffspringBred}.

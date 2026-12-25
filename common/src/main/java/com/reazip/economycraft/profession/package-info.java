@@ -17,7 +17,7 @@
  *
  * <p>Progress counters, per-villager tallies and the rust state persist in {@code ProfessionStore}; vendor
  * data (the Builder's building-block set, the Miner's ore set, the Haste trigger sets) lives in
- * {@code BlockTags} and is resolved lazily, because tag keys are not bound at construction time on 26.3.
+ * {@code BlockTags} and is resolved lazily, because tag keys are not bound at construction time on 26.4.1.
  *
  * <p>See {@code TODO.md} §7 Phases 4–8.
  */

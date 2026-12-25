@@ -161,8 +161,8 @@ public final class TagStyle {
     }
 
     /**
-     * A small append helper, because {@code MutableComponent#append} returns {@code Component} in 26.3 and
-     * chaining three tags through it loses the concrete type.
+     * A small append helper so tag assembly does not depend on the concrete component type
+     * returned by {@code MutableComponent#append}.
      */
     private static final class Mutable {
 

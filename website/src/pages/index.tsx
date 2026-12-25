@@ -161,7 +161,7 @@ export default function Home(): ReactNode {
         <section className={styles.compatibility} aria-label="Compatibility">
           <div className={`container ${styles.compatibilityInner}`}>
             <span className={styles.compatibilityLabel}>Ready for your server</span>
-            <strong>Minecraft 26.3</strong>
+            <strong>Minecraft 26.4.1</strong>
             <span className={styles.separator} aria-hidden="true" />
             <strong>Fabric &amp; NeoForge</strong>
             <span className={styles.separator} aria-hidden="true" />

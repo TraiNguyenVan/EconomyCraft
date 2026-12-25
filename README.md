@@ -5,7 +5,7 @@
 
 **[EconomyCraft homepage][homepage]**
 
-EconomyCraft is a server-side economy mod for Minecraft 26.3 on Fabric and NeoForge.
+EconomyCraft is a server-side economy mod for Minecraft 26.4.1 on Fabric and NeoForge.
 It adds balances, player trading, markets, factions, professions, quests, tolls,
 and an API for other server-side mods while keeping the client unmodified.
 
@@ -13,16 +13,16 @@ and an API for other server-side mods while keeping the client unmodified.
 
 | Minecraft | Java | Loaders |
 | --- | --- | --- |
-| 26.3 | 25 | Fabric, NeoForge |
+| 26.4.1 | 25 | Fabric, NeoForge |
 
-Minecraft 26.3 is the only supported target. Install the jar that matches your server
+Minecraft 26.4.1 is the only supported target. Install the jar that matches your server
 loader; do not install both loader jars on the same server.
 
 ## Installation
 
 1. Download the matching asset from the [latest GitHub release][release]:
-   - Fabric: `economycraft-fabric-<version>_26.3.jar`
-   - NeoForge: `economycraft-neoforge-<version>_26.3.jar`
+   - Fabric: `economycraft-fabric-<version>_26.4.1.jar`
+   - NeoForge: `economycraft-neoforge-<version>_26.4.1.jar`
 2. Place the jar in the server's `mods/` directory.
 3. Run the server with Java 25 and the matching Fabric or NeoForge installation.
 

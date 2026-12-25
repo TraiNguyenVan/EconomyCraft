@@ -13,13 +13,13 @@ architectury {
     common(platforms)
 }
 
-// `modern` and `unobfuscated` hold the Minecraft-26.3 compat forks. A handful of vanilla classes
+// `modern` and `unobfuscated` hold the Minecraft-26.4.1 compat forks. A handful of vanilla classes
 // were renamed across the versions this mod used to target (e.g. ClickType -> ContainerInput).
 // Everything else lives in src/main/java; only files that reference a renamed class live here.
 sourceSets {
-    // These integration tests bootstrap the 26.3 item component registries.
-    if (mcCoord == '26.3') {
-        test.java.srcDir 'src/test26_3/java'
+    // These integration tests bootstrap the 26.4.1 item component registries.
+    if (mcCoord == '26.4.1') {
+        test.java.srcDir 'src/test26_4_1/java'
     }
     main {
         java {

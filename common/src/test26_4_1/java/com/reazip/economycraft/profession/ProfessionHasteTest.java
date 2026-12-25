@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * is only the {@code addEffect}/{@code removeEffect} calls themselves and the wiring from the loader mixins.
  * Those still need the gametest harness this project does not have, and are left rather than faked.
  *
- * <p>Lives in the 26.3 source set because the trigger sets are matched against real block ids, which needs the
+ * <p>Lives in the 26.4.1 source set because the trigger sets are matched against real block ids, which needs the
  * registry bootstrapped.
  */
 class ProfessionHasteTest {

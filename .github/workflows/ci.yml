@@ -89,16 +89,16 @@ jobs:
 
       # PR checks only covered compile before; building the actual jars surfaces packaging
       # (remapping, shadow jar, resources) breaks on every PR instead of at release time.
-      - name: Build both loader jars (MC 26.3)
-        run: ./gradlew buildAndCopyFabricJars_26.3 buildAndCopyNeoForgeJars_26.3 --no-daemon
+      - name: Build both loader jars (MC 26.4.1)
+        run: ./gradlew buildAndCopyFabricJars_26.4.01 buildAndCopyNeoForgeJars_26.4.01 --no-daemon
 
       - name: Upload jars
         uses: actions/upload-artifact@v4
         with:
           name: jars
           path: |
-            build/fabric/26.3/*.jar
-            build/neoforge/26.3/*.jar
+            build/fabric/26.4.1/*.jar
+            build/neoforge/26.4.1/*.jar
           if-no-files-found: error
           retention-days: 7
 
@@ -172,17 +172,17 @@ jobs:
       - name: Common tests
         run: ./gradlew :common:test --no-daemon
 
-      - name: Build Fabric jar (MC 26.3)
-        run: ./gradlew buildAndCopyFabricJars_26.3 --no-daemon
+      - name: Build Fabric jar (MC 26.4.1)
+        run: ./gradlew buildAndCopyFabricJars_26.4.01 --no-daemon
 
-      - name: Build NeoForge jar (MC 26.3)
-        run: ./gradlew buildAndCopyNeoForgeJars_26.3 --no-daemon
+      - name: Build NeoForge jar (MC 26.4.1)
+        run: ./gradlew buildAndCopyNeoForgeJars_26.4.01 --no-daemon
 
       - name: Collect jars and checksums
         run: |
           set -euo pipefail
           mkdir release
-          cp build/fabric/26.3/*.jar build/neoforge/26.3/*.jar release/
+          cp build/fabric/26.4.1/*.jar build/neoforge/26.4.1/*.jar release/
           (cd release && for f in *.jar; do sha256sum -- "$f" > "$f.sha256"; done)
           ls -la release
 

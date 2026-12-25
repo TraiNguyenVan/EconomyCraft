@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * The one place a gameplay action turns into profession progress.
  *
  * <p>Loaders call in from their own mixins because the placement path has no portable event: Fabric API
- * 0.160.5+26.3 ships {@code PlayerBlockBreakEvents} but has no placement counterpart, and NeoForge's
+ * 0.170.1+26.4.1 ships {@code PlayerBlockBreakEvents} but has no placement counterpart, and NeoForge's
  * {@code BlockEvent.PlaceEvent} does not exist on Fabric. {@code BlockItem#place} is the single vanilla
  * method both loaders agree on, so each loader mixes that one method and hands the player plus the resulting
  * state here. All counting logic stays in {@code common}, which is what keeps the two loaders from drifting.
