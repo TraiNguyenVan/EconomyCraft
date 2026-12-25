@@ -167,6 +167,7 @@ jobs:
           cat > server/server.properties <<'EOF'
           online-mode=false
           level-type=minecraft\:flat
+          generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains","features":true,"lakes":false}
           view-distance=4
           simulation-distance=4
           spawn-protection=0
