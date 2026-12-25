@@ -24,13 +24,28 @@ public final class EconomyCraftNeoForgePermissions {
     }
 
     public static void registerNodes(PermissionGatherEvent.Nodes event) {
-        register(event, Nodes.ADMIN, (player, uuid, ctx) -> player != null && PermissionCompat.isAdmin(player));
+        register(event, Nodes.ADMIN, (permissions, uuid, ctx) -> {
+            ServerPlayer player = playerFrom(permissions);
+            return player != null && PermissionCompat.isAdmin(player);
+        });
         for (String node : Nodes.ADMIN_ALL) {
             if (node.equals(Nodes.ADMIN)) continue;
-            register(event, node, (player, uuid, ctx) -> player != null && hasBlanketAdmin(player));
+            register(event, node, (permissions, uuid, ctx) -> {
+                ServerPlayer player = playerFrom(permissions);
+                return player != null && hasBlanketAdmin(player);
+            });
         }
         for (String node : Nodes.COMMAND_ALL) {
             register(event, node, (player, uuid, ctx) -> true);
+        }
+    }
+
+    private static ServerPlayer playerFrom(PermissionNode.PermissionResolver.PermissionSetSupplier permissions) {
+        if (permissions == null) return null;
+        try {
+            return permissions.get();
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
