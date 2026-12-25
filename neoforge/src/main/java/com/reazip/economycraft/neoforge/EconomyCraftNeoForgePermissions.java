@@ -25,14 +25,22 @@ public final class EconomyCraftNeoForgePermissions {
 
     public static void registerNodes(PermissionGatherEvent.Nodes event) {
         register(event, Nodes.ADMIN, (permissions, uuid, ctx) -> {
-            ServerPlayer player = playerFrom(permissions);
-            return player != null && PermissionCompat.isAdmin(player);
+            try {
+                ServerPlayer player = permissions == null ? null : permissions.get();
+                return player != null && PermissionCompat.isAdmin(player);
+            } catch (Exception ignored) {
+                return false;
+            }
         });
         for (String node : Nodes.ADMIN_ALL) {
             if (node.equals(Nodes.ADMIN)) continue;
             register(event, node, (permissions, uuid, ctx) -> {
-                ServerPlayer player = playerFrom(permissions);
-                return player != null && hasBlanketAdmin(player);
+                try {
+                    ServerPlayer player = permissions == null ? null : permissions.get();
+                    return player != null && hasBlanketAdmin(player);
+                } catch (Exception ignored) {
+                    return false;
+                }
             });
         }
         for (String node : Nodes.COMMAND_ALL) {
@@ -40,14 +48,6 @@ public final class EconomyCraftNeoForgePermissions {
         }
     }
 
-    private static ServerPlayer playerFrom(java.util.function.Supplier<ServerPlayer> permissions) {
-        if (permissions == null) return null;
-        try {
-            return permissions.get();
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
 
     private static boolean hasBlanketAdmin(ServerPlayer player) {
         PermissionNode<Boolean> adminNode = NODES.get(Nodes.ADMIN);
