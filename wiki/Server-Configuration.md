@@ -377,6 +377,31 @@ delays, even when `motd.enabled` disables automatic join messages. `/eco reload`
 }
 ```
 
+### `ping`
+
+Shows each player's ping next to their name in the tab list, for vanilla clients. The suffix is formatted as
+` [N ms]` and colored by the latency tier. Tagged players keep their EconomyCraft tag row, untagged players keep
+their scoreboard team prefix and color, and disabling the section restores the previous tab-list names.
+
+| Key | Default | Description |
+|---|---|---|
+| `ping.enabled` | `true` | Show the ping suffix in the tab list. |
+| `ping.refresh_ticks` | `20` | Ticks between tab-list name refreshes. Clamped to 1-1200. |
+| `ping.accurate_sampling` | `true` | Measure ping with tagged ping/pong packets. When `false`, the server uses vanilla connection latency. |
+| `ping.thresholds.excellent_max_ms` | `50` | Highest ping in milliseconds for the excellent tier. |
+| `ping.thresholds.good_max_ms` | `100` | Highest ping for the good tier. |
+| `ping.thresholds.fair_max_ms` | `200` | Highest ping for the fair tier. |
+| `ping.thresholds.poor_max_ms` | `300` | Highest ping for the poor tier. Anything higher is terrible. |
+| `ping.colors.excellent` | `5635925` | Excellent tier color, as a 24-bit RGB integer. |
+| `ping.colors.good` | `16777045` | Good tier color, as a 24-bit RGB integer. |
+| `ping.colors.fair` | `16755200` | Fair tier color, as a 24-bit RGB integer. |
+| `ping.colors.poor` | `16733525` | Poor tier color, as a 24-bit RGB integer. |
+| `ping.colors.terrible` | `11141120` | Terrible tier color, as a 24-bit RGB integer. |
+
+Thresholds are non-negative upper bounds and must be ordered; a later bound below the one before it is raised to
+match with a warning. Duplicate bounds are allowed; the later tier then has no range of its own. Colors outside
+`0-16777215` are clamped. `/eco reload` applies changes immediately and refreshes the tab list.
+
 ## `webhook.json`
 
 | Key                  | Default | Description                                            |

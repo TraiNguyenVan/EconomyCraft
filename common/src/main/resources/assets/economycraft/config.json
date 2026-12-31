@@ -313,5 +313,23 @@
         "next_delay_seconds": 30
       }
     ]
+  },
+  "ping": {
+    "enabled": true,
+    "refresh_ticks": 20,
+    "accurate_sampling": true,
+    "thresholds": {
+      "excellent_max_ms": 50,
+      "good_max_ms": 100,
+      "fair_max_ms": 200,
+      "poor_max_ms": 300
+    },
+    "colors": {
+      "excellent": 5635925,
+      "good": 16777045,
+      "fair": 16755200,
+      "poor": 16733525,
+      "terrible": 11141120
+    }
   }
 }

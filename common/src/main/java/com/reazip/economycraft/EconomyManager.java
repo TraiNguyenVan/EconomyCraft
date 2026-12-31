@@ -31,6 +31,7 @@ import com.reazip.economycraft.profession.ProfessionId;
 import com.reazip.economycraft.profession.ProfessionLevel;
 import com.reazip.economycraft.profession.ProfessionStore;
 import com.reazip.economycraft.profession.ProfessionEffects;
+import com.reazip.economycraft.ping.PingDisplayService;
 import com.reazip.economycraft.tag.TagDisplayService;
 import com.reazip.economycraft.time.CooldownService;
 import com.reazip.economycraft.time.OnlineTimeService;
@@ -136,6 +137,7 @@ public class EconomyManager {
     private final FactionStore factions;
     private final ProfessionStore professions;
     private final TagDisplayService tagDisplay;
+    private final PingDisplayService pingDisplay;
     private final BlockTags blockTags;
     private final FactionFiscalPass factionFiscalPass;
 
@@ -262,6 +264,8 @@ public class EconomyManager {
                 return professions.levelOf(player);
             }
         });
+
+        this.pingDisplay = new PingDisplayService(this.tagDisplay);
 
         balanceEvents.registerInternal(transactionLogger::onBalanceChanged);
         quests.loadMarketHistory(this);
@@ -975,6 +979,11 @@ public class EconomyManager {
     /** The tab row, nametag prefix and chat icon, and the cache that keeps them in sync. */
     public TagDisplayService getTagDisplay() {
         return tagDisplay;
+    }
+
+    /** Composes the tab row with the optional ping suffix. */
+    public PingDisplayService getPingDisplay() {
+        return pingDisplay;
     }
 
     /** The resolved building-block, ore and Haste trigger sets. */

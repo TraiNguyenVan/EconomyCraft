@@ -8,6 +8,7 @@
     "TollBasePressurePlateMixin",
     "TollHopperMixin",
     "TabListDisplayNameMixin",
+    "ServerCommonPacketListenerImplMixin",
     "ProfessionPlaceMixin",
     "MinerDropsMixin",
     "ProfessionHasteMixin",
