@@ -96,6 +96,8 @@ public final class EconomyCommands {
         dispatcher.register(withCommandPermission(
                 buildOrders("orders").requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_ORDERS));
         dispatcher.register(withCommandPermission(
+                buildOrders("order").requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_ORDERS));
+        dispatcher.register(withCommandPermission(
                 buildQuest().requires(CommandRequirement.create(s -> EconomyConfig.get().commands.standalone)), Nodes.COMMAND_ORDERS));
         registerStandalone(dispatcher, buildContracts(), Nodes.COMMAND_CONTRACTS);
         dispatcher.register(withCommandPermission(
@@ -199,6 +201,7 @@ public final class EconomyCommands {
         root.then(withCommandPermission(buildOffers(), Nodes.COMMAND_OFFERS));
         root.then(withCommandPermission(buildShop(), Nodes.COMMAND_SHOP));
         root.then(withCommandPermission(buildOrders("orders"), Nodes.COMMAND_ORDERS));
+        root.then(withCommandPermission(buildOrders("order"), Nodes.COMMAND_ORDERS));
         root.then(withCommandPermission(buildQuest(), Nodes.COMMAND_ORDERS));
         root.then(withCommandPermission(buildContracts(), Nodes.COMMAND_CONTRACTS));
         root.then(withCommandPermission(buildDeliveries(), Nodes.COMMAND_DELIVERIES));
@@ -1090,9 +1093,10 @@ public final class EconomyCommands {
                 .executes(ctx -> openOrders(ctx.getSource().getPlayerOrException(), ctx.getSource()))
                 .then(literal("request")
                         .requires(CommandRequirement.create(src -> EconomyConfig.get().orders.enabled))
-                        .executes(ctx -> usage(ctx.getSource(), requestUsage))
+                        .executes(ctx -> startOrderRequest(ctx.getSource().getPlayerOrException(), null, ctx.getSource()))
                         .then(argument("item", ItemArgument.item())
-                                .executes(ctx -> usage(ctx.getSource(), requestUsage))
+                                .executes(ctx -> startOrderRequestForItem(ctx.getSource().getPlayerOrException(),
+                                        ItemArgument.getItem(ctx, "item"), ctx.getSource()))
                                 .then(argument("amount", IntegerArgument.integer(1))
                                         .executes(ctx -> usage(ctx.getSource(), requestUsage))
                                         .then(argument("price", LongArgument.longArg(1))
@@ -1107,7 +1111,10 @@ public final class EconomyCommands {
                                                                 IntegerArgument.getInteger(ctx, "amount"),
                                                                 LongArgument.getLong(ctx, "price"),
                                                                 StringArgument.getString(ctx, "description"),
-                                                                ctx.getSource())))))))
+                                                                ctx.getSource()))))))
+                        .then(argument("query", StringArgument.greedyString())
+                                .executes(ctx -> startOrderRequest(ctx.getSource().getPlayerOrException(),
+                                        StringArgument.getString(ctx, "query"), ctx.getSource()))))
                 .then(literal("search")
                         .requires(CommandRequirement.create(src -> EconomyConfig.get().orders.enabled))
                         .executes(ctx -> usage(ctx.getSource(), "/" + command + " search <query>"))
@@ -1120,6 +1127,33 @@ public final class EconomyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildQuest() {
         return literal("quest")
                 .executes(ctx -> openQuest(ctx.getSource().getPlayerOrException(), ctx.getSource()));
+    }
+
+    private static int startOrderRequest(ServerPlayer player, @Nullable String query, CommandSourceStack source) {
+        if (!EconomyConfig.get().orders.enabled) {
+            source.sendFailure(Component.literal("Orders are disabled.").withStyle(ChatFormatting.RED));
+            return 0;
+        }
+        try {
+            String trimmed = query == null || query.isBlank() ? null : query.trim();
+            OrdersUi.startRequest(player, EconomyCraft.getManager(source.getServer()), trimmed);
+            return 1;
+        } catch (Exception e) {
+            LOGGER.error("[EconomyCraft] Failed to open /orders request picker for {}", player.getDisplayName().getString(), e);
+            source.sendFailure(Component.literal("Failed to open item picker. Check server logs."));
+            return 0;
+        }
+    }
+
+    private static int startOrderRequestForItem(ServerPlayer player, ItemInput input, CommandSourceStack source) {
+        String query = null;
+        try {
+            ItemStack item = ItemArgumentCompat.createItemStack(input, 1);
+            query = item.getHoverName().getString();
+        } catch (CommandSyntaxException ignored) {
+            // Fall through and open the unfiltered picker.
+        }
+        return startOrderRequest(player, query, source);
     }
 
     private static int openOrders(ServerPlayer player, CommandSourceStack source) {
