@@ -105,8 +105,10 @@ class PingTabTest {
         assertNull(service.tabDisplayName(player(20)), "untagged players stay vanilla when ping is off");
 
         source.faction = FactionId.COMMUNISM;
-        Component tagRow = new TagDisplayService(source).tabDisplayName(player(0));
-        assertEquals(tagRow.getString(), service.tabDisplayName(player(20)).getString());
+        TagDisplayService tags = new TagDisplayService(source);
+        PingDisplayService disabledService = new PingDisplayService(tags);
+        Component tagRow = tags.tabDisplayName(player(0));
+        assertEquals(tagRow.getString(), disabledService.tabDisplayName(player(20)).getString());
     }
 
     @Test
