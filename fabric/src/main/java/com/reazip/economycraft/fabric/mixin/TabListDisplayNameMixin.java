@@ -11,13 +11,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Feeds the tab list row for a player (P3-T1).
+ * Feeds the tab list row for a player.
  *
  * <p>{@code ServerPlayer#getTabListDisplayName()} is a vanilla stub that returns {@code null}, and
  * {@code PlayerTabOverlay#getNameForDisplay} falls back to the profile name when it is null. Returning a
  * component here is therefore the whole trick — no packet of our own, no client mod (§1 rule 1). The change is
- * pushed with {@code UPDATE_DISPLAY_NAME} by {@code TagDisplayService#pushTabUpdate}, so a player sees a new tag
- * without relogging.
+ * pushed with {@code UPDATE_DISPLAY_NAME} by {@code TagDisplayService#pushTabUpdate} for tags and by
+ * {@code PingTabRefresh} for the ping suffix, so a player sees changes without relogging.
  *
  * <p><strong>Thin on purpose.</strong> D2 puts the logic in {@code common} and keeps mixins as per-loader
  * adapters; this class contains no decision-making, only the hook. The null guards are not paranoia — the client
@@ -29,11 +29,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class TabListDisplayNameMixin {
 
     @Inject(method = "getTabListDisplayName", at = @At("RETURN"), cancellable = true)
-    private void economycraft$tagTabRow(CallbackInfoReturnable<Component> callback) {
+    private void economycraft$tabRow(CallbackInfoReturnable<Component> callback) {
         var level = ((Player) (Object) this).level();
         if (level == null || level.getServer() == null) return;
         EconomyManager manager = EconomyCraft.getManager(level.getServer());
         if (manager == null) return;
-        callback.setReturnValue(manager.getTagDisplay().tabDisplayName((ServerPlayer) (Object) this));
+        callback.setReturnValue(manager.getPingDisplay().tabDisplayName((ServerPlayer) (Object) this));
     }
 }

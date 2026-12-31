@@ -5,6 +5,8 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.reazip.economycraft.auction.AuctionExpiration;
 import com.reazip.economycraft.chunkloading.SulfurCubeChunkLoader;
 import com.reazip.economycraft.orders.OrderFulfillment;
+import com.reazip.economycraft.ping.PingSampler;
+import com.reazip.economycraft.ping.PingTabRefresh;
 import com.reazip.economycraft.util.AsyncFileWriter;
 import com.reazip.economycraft.util.BookInputUi;
 import com.reazip.economycraft.api.v1.EconomyCraftApiBootstrap;
@@ -89,6 +91,7 @@ public final class EconomyCraft {
 
     public static void onServerStopping(MinecraftServer server) {
         SulfurCubeChunkLoader.onServerStopping(server);
+        PingSampler.clear();
         com.reazip.economycraft.market.MarketSnapshotServer.stop(server);
         VillagerGossipListener.setMemoryService(null);
         if (villagerDatabase != null) {
@@ -193,6 +196,12 @@ public final class EconomyCraft {
         } catch (Exception e) {
             LOGGER.error("[EconomyCraft] Failed to advance the tag data layer", e);
         }
+        try {
+            PingSampler.onTick(server);
+            PingTabRefresh.onTick(server);
+        } catch (Exception e) {
+            LOGGER.error("[EconomyCraft] Failed to update tab-list ping", e);
+        }
         if (server.getTickCount() % EXPIRATION_CHECK_INTERVAL_TICKS != 0) return;
 
         EconomyManager eco = getManager(server);
@@ -282,6 +291,7 @@ public final class EconomyCraft {
         // Drop the Haste refresh bookkeeping; a reconnect starts clean rather than inheriting a stale window.
         ProfessionHaste.forget(player.getUUID());
         FactionEffects.forget(player);
+        PingSampler.remove(player.getUUID());
         try {
             EconomyManager eco = getManager(player.level().getServer());
             eco.getTagDisplay().forget(player);
@@ -339,6 +349,7 @@ public final class EconomyCraft {
             EconomyConfig.load(server);
             WebhookConfig.load(server);
             getManager(server);
+            PingTabRefresh.refreshNow(server);
         }
     }
 

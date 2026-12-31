@@ -6,6 +6,7 @@ import com.mojang.logging.LogUtils;
 import com.reazip.economycraft.config.ConfigClamp;
 import com.reazip.economycraft.config.FactionsSection;
 import com.reazip.economycraft.config.MotdBlock;
+import com.reazip.economycraft.config.PingSection;
 import com.reazip.economycraft.config.ProfessionsSection;
 import com.reazip.economycraft.config.QuestsSection;
 import com.reazip.economycraft.gossip.GossipConfig;
@@ -193,6 +194,8 @@ public class EconomyConfig {
     public GossipConfig geminiGossip = GossipConfig.createDefault();
     @SerializedName("motd")
     public com.reazip.economycraft.config.MotdSection motd = new com.reazip.economycraft.config.MotdSection();
+    @SerializedName("ping")
+    public PingSection ping = new PingSection();
     @SerializedName("http_market_enabled")
     public boolean httpMarketEnabled = false;
     @SerializedName("http_market_port")
@@ -325,6 +328,7 @@ public class EconomyConfig {
             parsed.quests = requireSection("quests", parsed.quests, QuestsSection::new);
             parsed.geminiGossip = requireSection("gemini_gossip", parsed.geminiGossip, GossipConfig::createDefault);
             parsed.motd = requireSection("motd", parsed.motd, com.reazip.economycraft.config.MotdSection::new);
+            parsed.ping = requireSection("ping", parsed.ping, PingSection::new);
             parsed.factions.clamp();
             parsed.professions.clamp();
             parsed.quests.clamp();
@@ -336,6 +340,7 @@ public class EconomyConfig {
             }
             parsed.geminiGossip = parsed.geminiGossip.clamped();
             parsed.motd.clamp();
+            parsed.ping.clamp();
             INSTANCE = parsed;
             normalizeDynamicPriceBounds();
             syncLegacyAliasesFromSections(parsed);
