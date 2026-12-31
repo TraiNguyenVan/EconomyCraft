@@ -40,6 +40,12 @@ public final class ItemPickerUi {
         open(player, title, source, filter, null, 0, onPick, onCancel);
     }
 
+    public static void open(ServerPlayer player, String title, Source source, @Nullable Predicate<ItemStack> filter,
+                            @Nullable String initialQuery,
+                            BiConsumer<ServerPlayer, Choice> onPick, Consumer<ServerPlayer> onCancel) {
+        open(player, title, source, filter, initialQuery, 0, onPick, onCancel);
+    }
+
     private static void open(ServerPlayer player, String title, Source source, @Nullable Predicate<ItemStack> filter,
                              @Nullable String query, int page,
                              BiConsumer<ServerPlayer, Choice> onPick, Consumer<ServerPlayer> onCancel) {
@@ -107,15 +113,7 @@ public final class ItemPickerUi {
             addChoice(out, player.getOffhandItem(), filter, query);
 
             if (source == Source.INVENTORY_AND_ALL && query != null && !query.isBlank()) {
-                String needle = query.trim().toLowerCase(Locale.ROOT);
-                for (Item item : ItemsCompat.allItems()) {
-                    if (out.size() >= MAX_SEARCH_RESULTS) break;
-                    ItemStack stack = new ItemStack(item);
-                    if (filter != null && !filter.test(stack)) continue;
-                    if (!stack.getHoverName().getString().toLowerCase(Locale.ROOT).contains(needle)) continue;
-                    if (indexOf(out, stack) >= 0) continue;
-                    out.add(new Choice(stack, 0));
-                }
+                ItemCatalogSearch.search(player.registryAccess(), query, filter, out, MAX_SEARCH_RESULTS);
             }
             return out;
         }
@@ -192,7 +190,7 @@ public final class ItemPickerUi {
                     ? MenuUiSupport.clearSearchButton(query)
                     : MenuUiSupport.button(Items.COMPASS, "Search", ChatFormatting.GREEN,
                             MenuUiSupport.hint(source == Source.INVENTORY_AND_ALL
-                                    ? "Search every item in the game"
+                                    ? "Search items, enchantments, or potions"
                                     : "Search your inventory")));
 
             MenuUiSupport.fillFooter(container);

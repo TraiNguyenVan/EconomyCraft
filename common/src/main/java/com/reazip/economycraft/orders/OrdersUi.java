@@ -159,6 +159,10 @@ public final class OrdersUi {
     }
 
     public static void startRequest(ServerPlayer player, EconomyManager eco) {
+        startRequest(player, eco, null);
+    }
+
+    public static void startRequest(ServerPlayer player, EconomyManager eco, @Nullable String initialQuery) {
         if (eco.getOrders().hasReachedLimit(player.getUUID())) {
             EconomySounds.failure(player);
             player.sendSystemMessage(Component.literal("You have reached your limit of "
@@ -167,7 +171,7 @@ public final class OrdersUi {
             open(player, eco);
             return;
         }
-        ItemPickerUi.open(player, "What do you want?", ItemPickerUi.Source.INVENTORY_AND_ALL, null,
+        ItemPickerUi.open(player, "What do you want?", ItemPickerUi.Source.INVENTORY_AND_ALL, null, initialQuery,
                 (picker, choice) -> chooseAmount(picker, eco, choice.prototype()),
                 p -> open(p, eco));
     }
