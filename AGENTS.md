@@ -18,6 +18,7 @@ vanilla client: no client mod, custom packets, or registered `MenuType`. UI uses
 ## Rules for changes
 
 - **Contributions:** follow the [contribution workflow](docs/contributing/workflow.md) for commit and pull request rules.
+- **Versioning (`MAJOR.MINOR.PATCH`):** Bump `PATCH` (third number, e.g. `1.13.1` -> `1.13.2`) for normal mod releases on the same Minecraft version. Bump `MINOR` (second number, e.g. `1.13.x` -> `1.14.0`) only when targeting a new Minecraft minor version (e.g. `26.3` -> `26.4`). Bump `MAJOR` (first number, e.g. `1.x.y` -> `2.0.0`) only when targeting a new Minecraft major version (e.g. `26` -> `27`).
 
 - **API thread safety:** every public `api/v1` path must call `requireServerThread()`. The implementation is
   `common/.../api/v1/EconomyCraftApiBootstrap.java`, not an `EconomyCraftApiImpl`.
