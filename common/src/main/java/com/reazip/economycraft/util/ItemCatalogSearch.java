@@ -82,11 +82,15 @@ public final class ItemCatalogSearch {
 
             for (int level = 1; level <= maxLevel; level++) {
                 if (out.size() >= maxResults) return;
-                String fullName = Enchantment.getFullname(holder, level).getString().toLowerCase(Locale.ROOT);
-                boolean matches = fullName.contains(needle)
-                        || (description + " " + level).contains(needle)
-                        || (path + " " + level).contains(needle)
-                        || (pathSpaced + " " + level).contains(needle);
+                String roman = toRoman(level);
+                String arabicWithSpace = " " + level;
+                String romanWithSpace = " " + roman;
+                boolean matches = description.contains(needle)
+                        || (description + arabicWithSpace).contains(needle)
+                        || (description + romanWithSpace).contains(needle)
+                        || (path + arabicWithSpace).contains(needle)
+                        || (pathSpaced + arabicWithSpace).contains(needle)
+                        || (pathSpaced + romanWithSpace).contains(needle);
                 if (!matches) continue;
 
                 ItemStack book = new ItemStack(Items.ENCHANTED_BOOK);
@@ -110,6 +114,22 @@ public final class ItemCatalogSearch {
                 addIfEligible(out, stack, filter);
             }
         }
+    }
+
+    private static String toRoman(int level) {
+        return switch (level) {
+            case 1 -> "i";
+            case 2 -> "ii";
+            case 3 -> "iii";
+            case 4 -> "iv";
+            case 5 -> "v";
+            case 6 -> "vi";
+            case 7 -> "vii";
+            case 8 -> "viii";
+            case 9 -> "ix";
+            case 10 -> "x";
+            default -> String.valueOf(level);
+        };
     }
 
     private static boolean matchesNameOrPath(String hoverName, @Nullable String path, String needle) {
