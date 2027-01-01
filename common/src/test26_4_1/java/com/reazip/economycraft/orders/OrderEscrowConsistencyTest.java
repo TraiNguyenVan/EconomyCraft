@@ -55,6 +55,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -190,33 +191,37 @@ class OrderEscrowConsistencyTest {
                     return result(BalanceMutationStatus.SUCCESS, BalanceMutationType.REMOVE,
                             id, amount, before, before - amount, source);
                 });
+        org.mockito.stubbing.Answer<BalanceMutationResult> addMoneyAnswer = call -> {
+            UUID id = call.getArgument(0);
+            long amount = call.getArgument(1);
+            MutationSource source = call.getArgument(2);
+            if (SELLER.equals(id)) heldAtPayout = sellerHoldings.get();
+            long before = balances.getOrDefault(id, 0L);
+            if (amount <= 0) {
+                return result(BalanceMutationStatus.INVALID_AMOUNT, BalanceMutationType.ADD,
+                        id, amount, before, before, source);
+            }
+            if (before + amount > EconomyManager.MAX) {
+                return result(BalanceMutationStatus.MAX_BALANCE_EXCEEDED, BalanceMutationType.ADD,
+                        id, amount, before, before, source);
+            }
+            balances.put(id, before + amount);
+            try {
+                commitDocuments();
+            } catch (RuntimeException e) {
+                // The production engine puts the ledger back the way the caller found it
+                // when its transactional save throws; the mock mirrors that.
+                balances.put(id, before);
+                throw e;
+            }
+            return result(BalanceMutationStatus.SUCCESS, BalanceMutationType.ADD,
+                    id, amount, before, before + amount, source);
+        };
         when(eco.addMoney(any(UUID.class), anyLong(), any(MutationSource.class), anyString()))
-                .thenAnswer(call -> {
-                    UUID id = call.getArgument(0);
-                    long amount = call.getArgument(1);
-                    MutationSource source = call.getArgument(2);
-                    if (SELLER.equals(id)) heldAtPayout = sellerHoldings.get();
-                    long before = balances.getOrDefault(id, 0L);
-                    if (amount <= 0) {
-                        return result(BalanceMutationStatus.INVALID_AMOUNT, BalanceMutationType.ADD,
-                                id, amount, before, before, source);
-                    }
-                    if (before + amount > EconomyManager.MAX) {
-                        return result(BalanceMutationStatus.MAX_BALANCE_EXCEEDED, BalanceMutationType.ADD,
-                                id, amount, before, before, source);
-                    }
-                    balances.put(id, before + amount);
-                    try {
-                        commitDocuments();
-                    } catch (RuntimeException e) {
-                        // The production engine puts the ledger back the way the caller found it
-                        // when its transactional save throws; the mock mirrors that.
-                        balances.put(id, before);
-                        throw e;
-                    }
-                    return result(BalanceMutationStatus.SUCCESS, BalanceMutationType.ADD,
-                            id, amount, before, before + amount, source);
-                });
+                .thenAnswer(addMoneyAnswer);
+        when(eco.addMoney(any(UUID.class), anyLong(), any(MutationSource.class), anyString(),
+                nullable(UUID.class), nullable(String.class), anyInt(), nullable(String.class)))
+                .thenAnswer(addMoneyAnswer);
         when(eco.settleQuestOrderPayout(any(UUID.class), anyLong(), anyString(), anyLong(), anyString()))
                 .thenAnswer(call -> {
                     UUID fulfiller = call.getArgument(0);
