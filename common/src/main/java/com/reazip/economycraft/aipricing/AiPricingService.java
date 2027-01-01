@@ -135,13 +135,14 @@ public final class AiPricingService {
         }
 
         // Snapshot catalog prices and overrides on the server thread before entering async work.
-        Map<String, BaseItemInfo> catalog = new LinkedHashMap<>();
+        Map<String, MarketAnalytics.CatalogItem> catalog = new LinkedHashMap<>();
         for (PriceRegistry.PriceEntry entry : eco.getPrices().allEntries()) {
             boolean dynamicEnabled = eco.getPrices().isDynamicPricingEnabled(entry.category(), entry.dynamicPriceEnabled());
             boolean dynActive = eco.isDynamicPricingActive(entry.category(), entry.dynamicPriceEnabled());
             long effectiveBuy = eco.getEffectiveBuyPrice(entry);
-            catalog.put(entry.key(), new BaseItemInfo(
-                    entry.key(), entry.unitBuy(), entry.unitSell(), dynamicEnabled, dynActive, effectiveBuy));
+            catalog.put(entry.key(), new MarketAnalytics.CatalogItem(
+                    entry.key(), entry.category() != null ? entry.category() : "",
+                    entry.unitBuy(), entry.unitSell(), dynamicEnabled, dynActive, effectiveBuy));
         }
         Map<String, AiPriceOverride> existingOverrides = store.snapshot();
         long cutoffMs = startedAt - TimeUnit.HOURS.toMillis(config.lookbackHours());
@@ -236,6 +237,9 @@ public final class AiPricingService {
 
     private String executeTool(LoopContext ctx, ToolCall call) {
         return switch (call.name()) {
+            case "get_market_overview" -> handleMarketOverview(ctx);
+            case "query_market_stats" -> handleQueryMarketStats(ctx, call.arguments());
+            case "analyze_items" -> handleAnalyzeItems(ctx, call.arguments());
             case "get_p2p_market_summary" -> handleMarketSummary(ctx, call.arguments());
             case "get_item_transactions" -> handleItemTransactions(ctx, call.arguments());
             case "get_current_prices" -> handleCurrentPrices(ctx, call.arguments());
@@ -244,12 +248,140 @@ public final class AiPricingService {
         };
     }
 
+    private String handleMarketOverview(LoopContext ctx) {
+        MarketAnalytics.Overview ov = MarketAnalytics.overview(
+                ctx.catalog, ctx.existingOverrides, ctx.market, ctx.config, ctx.nowMs);
+        JsonObject out = new JsonObject();
+        out.addProperty("catalog_items", ov.catalogItems());
+        out.addProperty("traded_items", ov.tradedItems());
+        out.addProperty("total_p2p_trades", ov.totalP2pTrades());
+        out.addProperty("total_p2p_quantity", ov.totalP2pQuantity());
+        out.addProperty("total_shop_buy_qty", ov.totalShopBuyQty());
+        out.addProperty("total_shop_sell_qty", ov.totalShopSellQty());
+
+        JsonObject breakdown = new JsonObject();
+        for (Map.Entry<String, Integer> e : ov.eligibilityBreakdown().entrySet()) {
+            if (e.getValue() > 0 || "eligible".equals(e.getKey())) {
+                breakdown.addProperty(e.getKey(), e.getValue());
+            }
+        }
+        out.add("eligibility_breakdown", breakdown);
+        out.add("top_overpriced_in_shop", diagnosticsSummaryArray(ov.topOverpricedInShop()));
+        out.add("top_underpriced_in_shop", diagnosticsSummaryArray(ov.topUnderpricedInShop()));
+        out.add("top_shop_imbalance", diagnosticsSummaryArray(ov.topShopImbalance()));
+        return out.toString();
+    }
+
+    private String handleQueryMarketStats(LoopContext ctx, JsonObject args) {
+        boolean eligibleOnly = getBoolean(args, "eligible_only", false);
+        String category = getString(args, "category", "");
+        int minTrades = Math.max(0, getInt(args, "min_trades", 0));
+        double minGapPct = Math.max(0.0, getDouble(args, "min_gap_pct", 0.0));
+        String direction = getString(args, "direction", "any");
+        String sortBy = getString(args, "sort_by", "gap_pct");
+        int limit = getInt(args, "limit", 20);
+
+        List<MarketAnalytics.ItemDiagnostic> rows = MarketAnalytics.query(
+                ctx.catalog, ctx.existingOverrides, ctx.market, ctx.config, ctx.nowMs,
+                eligibleOnly, category, minTrades, minGapPct, direction, sortBy, limit);
+        JsonObject out = new JsonObject();
+        out.addProperty("count", rows.size());
+        out.add("items", diagnosticsSummaryArray(rows));
+        return out.toString();
+    }
+
+    private String handleAnalyzeItems(LoopContext ctx, JsonObject args) {
+        JsonArray arr = new JsonArray();
+        if (args != null && args.has("market_keys") && args.get("market_keys").isJsonArray()) {
+            int count = 0;
+            for (JsonElement el : args.getAsJsonArray("market_keys")) {
+                if (!el.isJsonPrimitive() || count >= 15) continue;
+                String key = el.getAsString().trim();
+                MarketAnalytics.CatalogItem info = ctx.catalog.get(key);
+                if (info == null) continue;
+                count++;
+                MarketAnalytics.ItemDiagnostic d = MarketAnalytics.diagnose(
+                        info, ctx.existingOverrides.get(key), ctx.market.items().get(key), ctx.config, ctx.nowMs);
+                arr.add(diagnosticFullJson(d));
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.add("analyses", arr);
+        return out.toString();
+    }
+
+    private static JsonArray diagnosticsSummaryArray(List<MarketAnalytics.ItemDiagnostic> rows) {
+        JsonArray arr = new JsonArray();
+        for (MarketAnalytics.ItemDiagnostic d : rows) {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("market_key", d.marketKey());
+            obj.addProperty("category", d.category());
+            obj.addProperty("p2p_trades", d.p2pTrades());
+            obj.addProperty("p2p_quantity", d.p2pQuantity());
+            obj.addProperty("unique_traders", d.uniqueTraders());
+            obj.addProperty("vwap", round2(d.vwap()));
+            obj.addProperty("median_unit", round2(d.medianUnit()));
+            obj.addProperty("current_buy", d.currentBuy());
+            obj.addProperty("current_sell", d.currentSell());
+            obj.addProperty("gap_pct", round2(d.gapPct()));
+            obj.addProperty("shop_imbalance", round2(d.shopImbalance()));
+            obj.addProperty("volatility_pct", round2(d.volatilityPct()));
+            obj.addProperty("eligible", d.eligible());
+            if (d.blockedReason() != null) obj.addProperty("blocked_reason", d.blockedReason());
+            arr.add(obj);
+        }
+        return arr;
+    }
+
+    private static JsonObject diagnosticFullJson(MarketAnalytics.ItemDiagnostic d) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("market_key", d.marketKey());
+        obj.addProperty("category", d.category());
+        obj.addProperty("p2p_trades", d.p2pTrades());
+        obj.addProperty("p2p_quantity", d.p2pQuantity());
+        obj.addProperty("unique_buyers", d.uniqueBuyers());
+        obj.addProperty("unique_sellers", d.uniqueSellers());
+        obj.addProperty("unique_traders", d.uniqueTraders());
+        obj.addProperty("vwap", round2(d.vwap()));
+        obj.addProperty("median_unit", round2(d.medianUnit()));
+        obj.addProperty("trimmed_mean", round2(d.trimmedMean()));
+        obj.addProperty("min_unit", round2(d.minUnit()));
+        obj.addProperty("max_unit", round2(d.maxUnit()));
+        obj.addProperty("q1", round2(d.q1()));
+        obj.addProperty("q3", round2(d.q3()));
+        obj.addProperty("iqr", round2(d.iqr()));
+        obj.addProperty("outlier_count", d.outlierCount());
+        obj.addProperty("volatility_pct", round2(d.volatilityPct()));
+        obj.addProperty("trend_pct", round2(d.trendPct()));
+        obj.addProperty("shop_buy_qty", d.shopBuyQty());
+        obj.addProperty("shop_sell_qty", d.shopSellQty());
+        obj.addProperty("shop_imbalance", round2(d.shopImbalance()));
+        obj.addProperty("current_buy", d.currentBuy());
+        obj.addProperty("current_sell", d.currentSell());
+        obj.addProperty("gap_pct", round2(d.gapPct()));
+        obj.addProperty("eligible", d.eligible());
+        if (d.blockedReason() != null) obj.addProperty("blocked_reason", d.blockedReason());
+
+        MarketAnalytics.FeasibleBounds fb = d.feasibleBounds();
+        JsonObject bounds = new JsonObject();
+        if (fb.buyMin() != null) bounds.addProperty("buy_min", fb.buyMin());
+        if (fb.buyMax() != null) bounds.addProperty("buy_max", fb.buyMax());
+        if (fb.sellMin() != null) bounds.addProperty("sell_min", fb.sellMin());
+        if (fb.sellMax() != null) bounds.addProperty("sell_max", fb.sellMax());
+        bounds.addProperty("can_buy_move", fb.canBuyMove());
+        bounds.addProperty("can_sell_move", fb.canSellMove());
+        if (fb.maxSellAtBuyMin() != null) bounds.addProperty("max_sell_at_buy_min", fb.maxSellAtBuyMin());
+        if (fb.maxSellAtBuyMax() != null) bounds.addProperty("max_sell_at_buy_max", fb.maxSellAtBuyMax());
+        obj.add("feasible_bounds", bounds);
+        return obj;
+    }
+
     private String handleMarketSummary(LoopContext ctx, JsonObject args) {
         int limit = getInt(args, "limit", 20);
         String sortBy = getString(args, "sort_by", "p2p_trades");
         JsonArray arr = new JsonArray();
         for (ItemMarketStats s : ctx.market.topItems(limit, sortBy)) {
-            BaseItemInfo info = ctx.catalog.get(s.marketKey());
+            MarketAnalytics.CatalogItem info = ctx.catalog.get(s.marketKey());
             if (info == null) continue;
             JsonObject obj = new JsonObject();
             obj.addProperty("market_key", s.marketKey());
@@ -309,7 +441,7 @@ public final class AiPricingService {
             for (JsonElement el : args.getAsJsonArray("market_keys")) {
                 if (!el.isJsonPrimitive()) continue;
                 String key = el.getAsString();
-                BaseItemInfo info = ctx.catalog.get(key);
+                MarketAnalytics.CatalogItem info = ctx.catalog.get(key);
                 if (info == null) continue;
                 AiPriceOverride ov = ctx.updates.getOrDefault(key, ctx.existingOverrides.get(key));
                 JsonObject obj = new JsonObject();
@@ -341,7 +473,7 @@ public final class AiPricingService {
         }
         String reason = getString(args, "reason", "");
 
-        BaseItemInfo info = ctx.catalog.get(key);
+        MarketAnalytics.CatalogItem info = ctx.catalog.get(key);
         if (info == null) {
             ctx.audits.add(new AuditEntry(key, null, newBuy, null, newSell,
                     AuditOutcome.REJECTED, reason, "Unknown market_key."));
@@ -467,11 +599,39 @@ public final class AiPricingService {
                 + ", min_trade_count=" + config.minTradeCount()
                 + ", min_buy_sell_spread=" + Math.round(config.minBuySellSpread() * 100) + "%"
                 + ", dry_run=" + config.dryRun() + ". "
-                + "Start by calling get_p2p_market_summary.";
+                + "Start by calling get_market_overview.";
     }
 
     private static List<ToolSpec> buildToolSpecs() {
         List<ToolSpec> specs = new ArrayList<>();
+
+        specs.add(new ToolSpec("get_market_overview",
+                "Whole-picture snapshot over the full dataset: volume totals, eligibility breakdown (eligible vs disabled/insufficient_trades/insufficient_traders/on_cooldown/integer_locked), top overpriced/underpriced eligible items, and top /shop vs /sell imbalances.",
+                objectSchema(new JsonObject(), List.of())));
+
+        JsonObject queryProps = new JsonObject();
+        queryProps.add("eligible_only", schemaProp("boolean", "If true, return only items that can legally change right now."));
+        queryProps.add("category", schemaProp("string", "Optional catalog category filter."));
+        queryProps.add("min_trades", schemaProp("integer", "Minimum P2P trade count."));
+        queryProps.add("min_gap_pct", schemaProp("number", "Minimum absolute percent gap between P2P VWAP and current shop price."));
+        queryProps.add("direction", schemaProp("string", "Filter direction: overpriced, underpriced, or any."));
+        queryProps.add("sort_by", schemaProp("string", "Sort order: gap_pct, p2p_volume, p2p_trades, shop_imbalance, or volatility."));
+        queryProps.add("limit", schemaProp("integer", "Max items to return (1-50)."));
+        specs.add(new ToolSpec("query_market_stats",
+                "Preset filter/sort analytics template over all traded items (computed deterministically over the full snapshot).",
+                objectSchema(queryProps, List.of())));
+
+        JsonObject analyzeProps = new JsonObject();
+        JsonObject analyzeKeys = new JsonObject();
+        analyzeKeys.addProperty("type", "array");
+        analyzeKeys.addProperty("description", "Up to 15 market keys to run full statistical diagnostics on.");
+        JsonObject analyzeStr = new JsonObject();
+        analyzeStr.addProperty("type", "string");
+        analyzeKeys.add("items", analyzeStr);
+        analyzeProps.add("market_keys", analyzeKeys);
+        specs.add(new ToolSpec("analyze_items",
+                "Deep statistical report per item: trimmed mean, quartiles/IQR, outlier count, volatility, price trend, shop imbalance, eligibility reason, and exact feasible integer bounds.",
+                objectSchema(analyzeProps, List.of("market_keys"))));
 
         JsonObject summaryProps = new JsonObject();
         summaryProps.add("limit", schemaProp("integer", "Max items to return (1-50)."));
@@ -550,6 +710,25 @@ public final class AiPricingService {
         }
     }
 
+    private static boolean getBoolean(JsonObject obj, String key, boolean fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        try {
+            return obj.get(key).getAsBoolean();
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    private static double getDouble(JsonObject obj, String key, double fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        try {
+            double v = obj.get(key).getAsDouble();
+            return Double.isFinite(v) ? v : fallback;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
     @Nullable
     static Long getExactNullableLong(JsonObject obj, String key) {
         if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return null;
@@ -570,12 +749,10 @@ public final class AiPricingService {
         return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
-    private record BaseItemInfo(String key, long baseBuy, long baseSell, boolean dynamicEnabled, boolean dynamicActive, long effectiveBuy) {}
-
     private static final class LoopContext {
         final AiPricingConfig config;
         final AiPricingConfig.ResolvedEndpoint endpoint;
-        final Map<String, BaseItemInfo> catalog;
+        final Map<String, MarketAnalytics.CatalogItem> catalog;
         final Map<String, AiPriceOverride> existingOverrides;
         final MarketSnapshot market;
         final long nowMs;
@@ -585,7 +762,7 @@ public final class AiPricingService {
         int outputTokens = 0;
 
         LoopContext(AiPricingConfig config, AiPricingConfig.ResolvedEndpoint endpoint,
-                    Map<String, BaseItemInfo> catalog, Map<String, AiPriceOverride> existingOverrides,
+                    Map<String, MarketAnalytics.CatalogItem> catalog, Map<String, AiPriceOverride> existingOverrides,
                     MarketSnapshot market, long nowMs) {
             this.config = config;
             this.endpoint = endpoint;

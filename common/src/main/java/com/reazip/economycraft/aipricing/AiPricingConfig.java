@@ -65,14 +65,16 @@ public record AiPricingConfig(
             "to keep /shop buy prices, /sell sell prices, and quest pricing aligned with real player-to-player " +
             "(P2P) market activity.\n" +
             "Workflow:\n" +
-            "1. Call get_p2p_market_summary to inspect active items (P2P trade count, unique traders, VWAP, median, " +
-            "and /shop + /sell volume).\n" +
-            "2. Call get_current_prices for promising items to compare base prices.json values, active AI overrides, " +
-            "and live effective /shop buy prices.\n" +
-            "3. Optionally call get_item_transactions to check for outliers, wash trading, or sudden spikes.\n" +
-            "4. Call propose_price_change only when evidence justifies moving an item's buy and/or sell price. " +
-            "Read the tool response: if a proposal is clamped or rejected by guardrails, adapt or leave the item alone.\n" +
-            "5. Finish with a concise plain-text summary (1-3 sentences) of what you changed and why.";
+            "1. Call get_market_overview first to see the whole-picture breakdown (eligible vs blocked reasons, " +
+            "top overpriced/underpriced items, and /shop vs /sell imbalances).\n" +
+            "2. Use query_market_stats to filter and rank candidates (e.g. eligible_only=true, sorted by gap_pct " +
+            "or shop_imbalance) without reading raw rows.\n" +
+            "3. Call analyze_items on your shortlist to inspect outlier-resistant trimmed mean, IQR/outlier count, " +
+            "volatility, price trend, and exact feasible integer bounds.\n" +
+            "4. Use get_item_transactions only to spot-check items flagged with outliers or unusual spikes.\n" +
+            "5. Call propose_price_change only when evidence justifies moving an eligible item's buy and/or sell price. " +
+            "If a proposal is clamped or rejected by guardrails, adapt or leave the item alone.\n" +
+            "6. Finish with a concise plain-text summary (1-3 sentences) of what you changed and why.";
 
     public static final int MIN_INTERVAL_MINUTES = 5;
     public static final int MAX_INTERVAL_MINUTES = 1440;

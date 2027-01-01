@@ -152,7 +152,7 @@ public final class AiPriceGuardrails {
         );
     }
 
-    private static Bounds computeBounds(String label, long current, long base, AiPricingConfig config) {
+    static Bounds computeBounds(String label, long current, long base, AiPricingConfig config) {
         BigDecimal bdBase = BigDecimal.valueOf(base);
         BigDecimal bdCurrent = BigDecimal.valueOf(current);
         BigDecimal bdMaxBalance = BigDecimal.valueOf(EconomyManager.ABSOLUTE_MAX_BALANCE);
@@ -184,7 +184,7 @@ public final class AiPriceGuardrails {
         return new ClampResult(clamped, null);
     }
 
-    private static long maxSellForBuy(long buy, double minBuySellSpread) {
+    static long maxSellForBuy(long buy, double minBuySellSpread) {
         BigDecimal factor = BigDecimal.ONE.subtract(BigDecimal.valueOf(minBuySellSpread));
         return floorLong(BigDecimal.valueOf(buy).multiply(factor));
     }
@@ -203,7 +203,7 @@ public final class AiPriceGuardrails {
         return rounded.longValueExact();
     }
 
-    private record Bounds(long baseMin, long baseMax, long minAllowed, long maxAllowed, @Nullable String error) {}
+    record Bounds(long baseMin, long baseMax, long minAllowed, long maxAllowed, @Nullable String error) {}
 
     private record ClampResult(long value, @Nullable String note) {}
 
