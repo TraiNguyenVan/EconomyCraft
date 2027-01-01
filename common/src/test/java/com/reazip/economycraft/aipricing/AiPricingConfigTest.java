@@ -75,7 +75,7 @@ class AiPricingConfigTest {
 
         AiPricingConfig overriding = new AiPricingConfig(
                 true, false, 60, 24, 8, 15, 0.15, 0.5, 3.0, 2, 3, 0.1, 60,
-                "https://api.openai.com/v1/", "pricing-key", "gpt-4o-mini", 0.1, "");
+                "https://api.openai.com/v1/", "pricing-key", "gpt-4o-mini", 0.1, "high", "");
         var ep2 = overriding.resolveEndpoint(gossip, Map.<String, String>of()::get);
         assertEquals("https://api.openai.com/v1", ep2.baseUrl());
         assertEquals("pricing-key", ep2.apiKey());

@@ -14,7 +14,7 @@ class AiPriceGuardrailsTest {
     private static AiPricingConfig liveConfig() {
         return new AiPricingConfig(
                 true, false, 60, 24, 8, 2, 0.15, 0.5, 3.0, 2, 3, 0.10, 60,
-                "", "", "", 0.2, "");
+                "", "", "", 0.2, "medium", "");
     }
 
     private static ItemMarketStats stats(int trades, int uniqueTraders) {
@@ -47,7 +47,7 @@ class AiPriceGuardrailsTest {
     void rejectsIncompatibleBoundsInsteadOfDiscardingStepLimit() {
         AiPricingConfig tightened = new AiPricingConfig(
                 true, false, 60, 24, 8, 2, 0.15, 0.5, 1.0, 2, 3, 0.10, 60,
-                "", "", "", 0.2, "");
+                "", "", "", 0.2, "medium", "");
         var current = new AiPriceOverride("minecraft:diamond", 300L, null, 1_000L, "old");
         var eval = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 50L, null, "drop"),

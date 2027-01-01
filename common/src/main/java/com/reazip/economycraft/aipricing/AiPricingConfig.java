@@ -39,6 +39,7 @@ public record AiPricingConfig(
         @SerializedName("api_key") String apiKey,
         @SerializedName("model") String model,
         @SerializedName("temperature") double temperature,
+        @SerializedName("reasoning_effort") String reasoningEffort,
         @SerializedName("system_instruction") String systemInstruction
 ) {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -60,6 +61,7 @@ public record AiPricingConfig(
     public static final String DEFAULT_API_KEY = "";
     public static final String DEFAULT_MODEL = "";
     public static final double DEFAULT_TEMPERATURE = 0.2;
+    public static final String DEFAULT_REASONING_EFFORT = "medium";
     public static final String DEFAULT_SYSTEM_INSTRUCTION =
             "You are the EconomyCraft market pricing analyst. You run in a bounded multi-turn tool loop " +
             "to keep /shop buy prices, /sell sell prices, and quest pricing aligned with real player-to-player " +
@@ -133,6 +135,7 @@ public record AiPricingConfig(
         model = model == null ? DEFAULT_MODEL : model.trim();
         temperature = clampDouble("ai_pricing.temperature", temperature,
                 MIN_TEMPERATURE, MAX_TEMPERATURE);
+        reasoningEffort = normalizeReasoningEffort(reasoningEffort);
         if (systemInstruction == null || systemInstruction.isBlank()) {
             systemInstruction = DEFAULT_SYSTEM_INSTRUCTION;
         } else {
@@ -159,6 +162,7 @@ public record AiPricingConfig(
                 DEFAULT_API_KEY,
                 DEFAULT_MODEL,
                 DEFAULT_TEMPERATURE,
+                DEFAULT_REASONING_EFFORT,
                 DEFAULT_SYSTEM_INSTRUCTION
         );
     }
@@ -182,6 +186,7 @@ public record AiPricingConfig(
                 apiKey,
                 model,
                 temperature,
+                reasoningEffort,
                 systemInstruction
         );
     }
@@ -293,6 +298,7 @@ public record AiPricingConfig(
             out.name("api_key").value(value.apiKey());
             out.name("model").value(value.model());
             out.name("temperature").value(value.temperature());
+            out.name("reasoning_effort").value(value.reasoningEffort());
             out.name("system_instruction").value(value.systemInstruction());
             out.endObject();
         }
@@ -321,6 +327,7 @@ public record AiPricingConfig(
             String apiKey = DEFAULT_API_KEY;
             String model = DEFAULT_MODEL;
             double temperature = DEFAULT_TEMPERATURE;
+            String reasoningEffort = DEFAULT_REASONING_EFFORT;
             String systemInstruction = DEFAULT_SYSTEM_INSTRUCTION;
 
             in.beginObject();
@@ -348,6 +355,7 @@ public record AiPricingConfig(
                     case "api_key" -> apiKey = in.nextString();
                     case "model" -> model = in.nextString();
                     case "temperature" -> temperature = in.nextDouble();
+                    case "reasoning_effort" -> reasoningEffort = in.nextString();
                     case "system_instruction" -> systemInstruction = in.nextString();
                     default -> in.skipValue();
                 }
@@ -372,8 +380,21 @@ public record AiPricingConfig(
                     apiKey,
                     model,
                     temperature,
+                    reasoningEffort,
                     systemInstruction
             );
         }
+    }
+
+    private static String normalizeReasoningEffort(String raw) {
+        if (raw == null) return DEFAULT_REASONING_EFFORT;
+        String norm = raw.trim().toLowerCase(java.util.Locale.ROOT);
+        if (norm.isEmpty() || norm.equals("none") || norm.equals("low")
+                || norm.equals("medium") || norm.equals("high")) {
+            return norm;
+        }
+        LOGGER.warn("[EconomyCraft] ai_pricing.reasoning_effort='{}' is invalid (expected none|low|medium|high or blank); using '{}'.",
+                raw, DEFAULT_REASONING_EFFORT);
+        return DEFAULT_REASONING_EFFORT;
     }
 }

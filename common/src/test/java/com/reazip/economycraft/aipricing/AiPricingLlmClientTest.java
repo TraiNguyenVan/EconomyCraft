@@ -35,6 +35,7 @@ class AiPricingLlmClientTest {
         JsonObject root = JsonParser.parseString(req).getAsJsonObject();
         assertEquals("gpt-4o-mini", root.get("model").getAsString());
         assertEquals(32_000, root.get("max_tokens").getAsInt());
+        assertEquals("medium", root.getAsJsonObject("reasoning").get("effort").getAsString());
         assertEquals(4, root.getAsJsonArray("messages").size());
         assertEquals("tool", root.getAsJsonArray("messages").get(3).getAsJsonObject().get("role").getAsString());
         assertEquals(1, root.getAsJsonArray("tools").size());
@@ -115,6 +116,17 @@ class AiPricingLlmClientTest {
         assertEquals(1, parsed.toolCalls().size());
         assertEquals("sig_next", parsed.toolCalls().get(0).thoughtSignature());
         assertEquals(10, parsed.toolCalls().get(0).arguments().get("limit").getAsInt());
+    }
+
+    @Test
+    void omitsReasoningFieldWhenEffortIsBlank() {
+        String req = AiPricingLlmClient.buildOpenAiRequest("gpt-4o-mini", 0.2, "", "sys", List.of(), sampleTools());
+        JsonObject root = JsonParser.parseString(req).getAsJsonObject();
+        assertFalse(root.has("reasoning"));
+
+        String reqHigh = AiPricingLlmClient.buildOpenAiRequest("gpt-4o-mini", 0.2, "high", "sys", List.of(), sampleTools());
+        assertEquals("high", JsonParser.parseString(reqHigh).getAsJsonObject()
+                .getAsJsonObject("reasoning").get("effort").getAsString());
     }
 
     @Test

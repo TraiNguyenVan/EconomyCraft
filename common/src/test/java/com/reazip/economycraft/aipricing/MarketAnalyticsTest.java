@@ -17,7 +17,7 @@ class MarketAnalyticsTest {
     private static AiPricingConfig cfg() {
         return new AiPricingConfig(
                 true, true, 60, 24, 8, 10, 0.15, 0.5, 3.0, 2, 3, 0.10, 60,
-                "", "", "", 0.2, "");
+                "", "", "", 0.2, "medium", "");
     }
 
     @Test

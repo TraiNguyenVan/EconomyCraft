@@ -197,6 +197,7 @@ public final class AiPricingService {
         }
 
         return llmClient.sendTurn(ctx.endpoint, ctx.config.temperature(),
+                        ctx.config.reasoningEffort(),
                         ctx.config.systemInstruction(), history, TOOL_SPECS)
                 .thenCompose(turn -> {
                     ctx.inputTokens += turn.inputTokens();

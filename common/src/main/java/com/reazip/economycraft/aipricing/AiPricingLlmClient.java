@@ -86,6 +86,18 @@ public final class AiPricingLlmClient {
             List<ConversationTurn> history,
             List<ToolSpec> tools
     ) {
+        return sendTurn(endpoint, temperature, AiPricingConfig.DEFAULT_REASONING_EFFORT,
+                systemInstruction, history, tools);
+    }
+
+    public CompletableFuture<TurnResult> sendTurn(
+            AiPricingConfig.ResolvedEndpoint endpoint,
+            double temperature,
+            String reasoningEffort,
+            String systemInstruction,
+            List<ConversationTurn> history,
+            List<ToolSpec> tools
+    ) {
         if (!endpoint.hasCredentials()) {
             return CompletableFuture.completedFuture(TurnResult.error("Missing LLM credentials (base_url/api_key/model)."));
         }
@@ -104,7 +116,7 @@ public final class AiPricingLlmClient {
             url = endpoint.baseUrl().endsWith("/chat/completions")
                     ? endpoint.baseUrl()
                     : endpoint.baseUrl() + "/chat/completions";
-            body = buildOpenAiRequest(endpoint.model(), temperature, systemInstruction, history, tools);
+            body = buildOpenAiRequest(endpoint.model(), temperature, reasoningEffort, systemInstruction, history, tools);
             reqBuilder.header("Authorization", "Bearer " + endpoint.apiKey());
         } else {
             url = String.format("%s/v1beta/models/%s:generateContent", endpoint.baseUrl(), endpoint.model());
@@ -155,10 +167,27 @@ public final class AiPricingLlmClient {
             List<ConversationTurn> history,
             List<ToolSpec> tools
     ) {
+        return buildOpenAiRequest(model, temperature, AiPricingConfig.DEFAULT_REASONING_EFFORT,
+                systemInstruction, history, tools);
+    }
+
+    static String buildOpenAiRequest(
+            String model,
+            double temperature,
+            String reasoningEffort,
+            String systemInstruction,
+            List<ConversationTurn> history,
+            List<ToolSpec> tools
+    ) {
         JsonObject root = new JsonObject();
         root.addProperty("model", model);
         root.addProperty("temperature", Math.clamp(temperature, 0.0, 1.5));
         root.addProperty("max_tokens", MAX_OUTPUT_TOKENS);
+        if (reasoningEffort != null && !reasoningEffort.isBlank()) {
+            JsonObject reasoning = new JsonObject();
+            reasoning.addProperty("effort", reasoningEffort.trim().toLowerCase(java.util.Locale.ROOT));
+            root.add("reasoning", reasoning);
+        }
 
         JsonArray messages = new JsonArray();
         JsonObject sys = new JsonObject();
