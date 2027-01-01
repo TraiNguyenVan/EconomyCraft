@@ -58,7 +58,7 @@ rate, number separator, the feature toggles, both dynamic-pricing bounds and the
 dynamic price update interval, both expiration windows, the per-player order/auction caps, and the whole daily
 wealth tax block.
 
-The `factions`, `professions`, `gemini_gossip`, and `motd` sections are **file-only**. Some `quests` settings
+The `factions`, `professions`, `gemini_gossip`, `ai_pricing`, and `motd` sections are **file-only**. Some `quests` settings
 are available in the Server Quests screen; the remaining quest settings are file-only. Edit file-only keys in
 `config.json` and press **Reload from disk**. The [configuration reference](Server-Configuration.md) lists
 every key and shipped default.
@@ -121,6 +121,10 @@ The market route is `GET /economycraft/v1/market`, which reads and never writes.
 | `/eco gossip reload` | Reload villager dialogue configuration. |
 | `/eco gossip memory inspect <villager-uuid> <player-uuid>` | Inspect stored memory for a villager and player. |
 | `/eco gossip memory clear <villager-uuid> <player-uuid>` | Clear stored memory for a villager and player. |
+| `/eco aiprice run` | Run an immediate AI market pricing cycle (even with no new P2P trades). |
+| `/eco aiprice status` | Show AI pricing config, resolved model, override count, and circuit-breaker status. |
+| `/eco aiprice history [limit]` | Show recent AI pricing runs and per-item audit entries. |
+| `/eco aiprice reset [market_key\|all]` | Clear one or all AI price overrides back to `prices.json` baselines. |
 | `/eco addmoney <targets> <amount>` | Give money to player accounts. |
 | `/eco setmoney <targets> <amount>` | Set player balances. |
 | `/eco removemoney <targets> [amount]` | Remove money from player accounts. |

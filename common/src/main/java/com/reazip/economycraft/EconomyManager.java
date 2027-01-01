@@ -44,6 +44,7 @@ import com.reazip.economycraft.util.UuidLongMapStore;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.numbers.FixedFormat;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
@@ -122,6 +123,8 @@ public class EconomyManager {
     private final BalanceEventDispatcher balanceEvents;
     private final BalanceMutationEngine balanceMutations;
     private final DynamicPriceEngine dynamicPrices;
+    private final com.reazip.economycraft.aipricing.AiPriceStore aiPriceStore;
+    private final com.reazip.economycraft.aipricing.AiPricingService aiPricingService;
     private final FiscalPass fiscalPass;
 
     /**
@@ -234,6 +237,8 @@ public class EconomyManager {
         this.prices = new PriceRegistry(server);
         this.dynamicPrices = new DynamicPriceEngine(database, dataDir);
         dynamicPrices.refresh(server, balances);
+        this.aiPriceStore = new com.reazip.economycraft.aipricing.AiPriceStore(database);
+        this.aiPricingService = new com.reazip.economycraft.aipricing.AiPricingService(aiPriceStore, logsDir);
         this.fiscalPass = new FiscalPass(this, database, dataDir);
 
         // Phase 2. Built after EconomyConfig is loaded (SERVER_STARTING) so BlockTags can read the
@@ -1090,6 +1095,15 @@ public class EconomyManager {
 
     public void maybeRefreshDynamicPrices() {
         dynamicPrices.maybeRefresh(server, balances);
+        aiPricingService.maybeRunScheduled(server, this);
+    }
+
+    public com.reazip.economycraft.aipricing.AiPriceStore getAiPriceStore() {
+        return aiPriceStore;
+    }
+
+    public com.reazip.economycraft.aipricing.AiPricingService getAiPricingService() {
+        return aiPricingService;
     }
 
     public void refreshDynamicPrices() {
@@ -1146,8 +1160,29 @@ public class EconomyManager {
         return dynamicPrices.applyMultiplier(baseBuyPrice);
     }
 
+    public long getEffectiveBaseBuyPrice(PriceRegistry.PriceEntry entry) {
+        if (entry == null || entry.unitBuy() <= 0) return entry == null ? 0L : entry.unitBuy();
+        var ov = aiPriceStore.getOverride(entry.key());
+        return (ov != null && ov.buyPrice() != null && ov.buyPrice() > 0) ? ov.buyPrice() : entry.unitBuy();
+    }
+
+    public long getEffectiveBaseSellPrice(PriceRegistry.PriceEntry entry) {
+        if (entry == null || entry.unitSell() <= 0) return entry == null ? 0L : entry.unitSell();
+        var ov = aiPriceStore.getOverride(entry.key());
+        return (ov != null && ov.sellPrice() != null && ov.sellPrice() > 0) ? ov.sellPrice() : entry.unitSell();
+    }
+
     public long getEffectiveBuyPrice(PriceRegistry.PriceEntry entry) {
-        return getEffectiveBuyPrice(entry.unitBuy(), isDynamicPricingActive(entry.category(), entry.dynamicPriceEnabled()));
+        return getEffectiveBuyPrice(getEffectiveBaseBuyPrice(entry),
+                isDynamicPricingActive(entry.category(), entry.dynamicPriceEnabled()));
+    }
+
+    @Nullable
+    public Long getEffectiveSellPrice(ItemStack stack, PriceRegistry.PriceEntry entry) {
+        if (entry == null || entry.unitSell() <= 0) return null;
+        var ov = aiPriceStore.getOverride(entry.key());
+        Long overrideSell = (ov != null && ov.sellPrice() != null && ov.sellPrice() > 0) ? ov.sellPrice() : null;
+        return prices.getUnitSell(stack, entry, overrideSell);
     }
 
     public Map<UUID, Long> getBalances() {

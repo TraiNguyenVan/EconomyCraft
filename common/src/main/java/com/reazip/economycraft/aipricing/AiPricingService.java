@@ -1,0 +1,520 @@
+package com.reazip.economycraft.aipricing;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import com.reazip.economycraft.EconomyConfig;
+import com.reazip.economycraft.EconomyManager;
+import com.reazip.economycraft.PriceRegistry;
+import com.reazip.economycraft.aipricing.AiPriceStore.AiPriceOverride;
+import com.reazip.economycraft.aipricing.AiPriceStore.AuditEntry;
+import com.reazip.economycraft.aipricing.AiPriceStore.AuditOutcome;
+import com.reazip.economycraft.aipricing.AiPriceStore.RunRecord;
+import com.reazip.economycraft.aipricing.AiPriceStore.RunStatus;
+import com.reazip.economycraft.aipricing.AiPricingLlmClient.ConversationTurn;
+import com.reazip.economycraft.aipricing.AiPricingLlmClient.ToolCall;
+import com.reazip.economycraft.aipricing.AiPricingLlmClient.ToolSpec;
+import com.reazip.economycraft.aipricing.MarketHistoryAggregator.AnonymizedTrade;
+import com.reazip.economycraft.aipricing.MarketHistoryAggregator.ItemMarketStats;
+import com.reazip.economycraft.aipricing.MarketHistoryAggregator.MarketSnapshot;
+import com.reazip.economycraft.util.TransactionLogReader;
+import net.minecraft.server.MinecraftServer;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+
+/**
+ * Orchestrates the multi-turn agentic market pricing loop.
+ *
+ * <p>Snapshots catalog prices and current AI overrides on the server thread, reads transaction
+ * logs and drives LLM tool calls off-thread, then hops back to the server thread to commit the
+ * run record, audit log, and (unless {@code dry_run}) updated overrides synchronously to SQLite.
+ */
+public final class AiPricingService {
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final int MAX_LOG_ENTRIES_PER_RUN = 50_000;
+    private static final List<ToolSpec> TOOL_SPECS = buildToolSpecs();
+
+    private final AiPriceStore store;
+    private final AiPricingLlmClient llmClient;
+    private final Path logsDir;
+    private final AtomicBoolean running = new AtomicBoolean(false);
+    private volatile long lastScheduledCheckMs = 0L;
+    private volatile long lastProcessedP2pMs = 0L;
+
+    public AiPricingService(AiPriceStore store, Path logsDir) {
+        this(store, new AiPricingLlmClient(), logsDir);
+    }
+
+    public AiPricingService(AiPriceStore store, AiPricingLlmClient llmClient, Path logsDir) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.llmClient = Objects.requireNonNull(llmClient, "llmClient");
+        this.logsDir = Objects.requireNonNull(logsDir, "logsDir");
+    }
+
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    public boolean isCircuitOpen() {
+        return llmClient.isCircuitOpen();
+    }
+
+    public int getConsecutiveFailures() {
+        return llmClient.getConsecutiveFailures();
+    }
+
+    public void maybeRunScheduled(MinecraftServer server, EconomyManager eco) {
+        AiPricingConfig config = EconomyConfig.get().aiPricing;
+        if (config == null || !config.enabled()) return;
+        long now = System.currentTimeMillis();
+        long intervalMs = TimeUnit.MINUTES.toMillis(config.intervalMinutes());
+        if (now - lastScheduledCheckMs < intervalMs) return;
+        lastScheduledCheckMs = now;
+        runNow(server, eco, false, null);
+    }
+
+    public boolean runNow(MinecraftServer server, EconomyManager eco, boolean force,
+                          @Nullable Consumer<RunOutcome> onComplete) {
+        if (!running.compareAndSet(false, true)) {
+            if (onComplete != null) {
+                onComplete.accept(new RunOutcome(-1L, RunStatus.SKIPPED, false, 0, 0,
+                        "An AI pricing run is already in progress."));
+            }
+            return false;
+        }
+
+        long startedAt = System.currentTimeMillis();
+        EconomyConfig rootConfig = EconomyConfig.get();
+        AiPricingConfig config = rootConfig.aiPricing;
+        AiPricingConfig.ResolvedEndpoint endpoint = config.resolveEndpoint(rootConfig.geminiGossip);
+
+        if (!endpoint.hasCredentials()) {
+            finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0,
+                    null, "No LLM endpoint/key/model configured (check ai_pricing or gemini_gossip).",
+                    List.of(), List.of(), 0L, onComplete);
+            return true;
+        }
+        if (llmClient.isCircuitOpen()) {
+            finishRun(server, startedAt, config.dryRun(), RunStatus.CIRCUIT_OPEN, 0,
+                    null, "Circuit breaker is open after repeated LLM failures.",
+                    List.of(), List.of(), 0L, onComplete);
+            return true;
+        }
+
+        // Snapshot catalog prices and overrides on the server thread before entering async work.
+        Map<String, BaseItemInfo> catalog = new LinkedHashMap<>();
+        for (PriceRegistry.PriceEntry entry : eco.getPrices().allEntries()) {
+            boolean dynActive = eco.isDynamicPricingActive(entry.category(), entry.dynamicPriceEnabled());
+            long effectiveBuy = eco.getEffectiveBuyPrice(entry);
+            catalog.put(entry.key(), new BaseItemInfo(
+                    entry.key(), entry.unitBuy(), entry.unitSell(), dynActive, effectiveBuy));
+        }
+        Map<String, AiPriceOverride> existingOverrides = store.snapshot();
+        long cutoffMs = startedAt - TimeUnit.HOURS.toMillis(config.lookbackHours());
+
+        TransactionLogReader.readSinceAsync(logsDir, cutoffMs, MAX_LOG_ENTRIES_PER_RUN)
+                .thenCompose(entries -> {
+                    MarketSnapshot market = MarketHistoryAggregator.aggregate(entries, cutoffMs);
+                    if (!force && (market.totalP2pTrades() == 0 || market.latestP2pTimestampMs() <= lastProcessedP2pMs)) {
+                        return CompletableFuture.completedFuture(new LoopState(
+                                RunStatus.SKIPPED, 0,
+                                "No new P2P trades since the last run.", null,
+                                List.of(), List.of(), 0L));
+                    }
+                    LoopContext ctx = new LoopContext(config, endpoint, catalog, existingOverrides, market, startedAt);
+                    List<ConversationTurn> history = new ArrayList<>();
+                    history.add(ConversationTurn.user(buildInitialUserPrompt(config, market)));
+                    return runStep(ctx, history, 0);
+                })
+                .whenComplete((state, error) -> {
+                    if (error != null) {
+                        Throwable cause = error.getCause() != null ? error.getCause() : error;
+                        finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0,
+                                null, cause.getMessage() != null ? cause.getMessage() : cause.toString(),
+                                List.of(), List.of(), 0L, onComplete);
+                        return;
+                    }
+                    finishRun(server, startedAt, config.dryRun(), state.status(), state.stepsUsed(),
+                            state.summary(), state.error(), state.audits(), state.updates(),
+                            state.latestP2pMs(), onComplete);
+                });
+        return true;
+    }
+
+    private CompletableFuture<LoopState> runStep(LoopContext ctx, List<ConversationTurn> history, int stepIndex) {
+        if (stepIndex >= ctx.config.maxSteps()) {
+            return CompletableFuture.completedFuture(new LoopState(
+                    RunStatus.SUCCESS, stepIndex,
+                    "Reached max_steps (" + ctx.config.maxSteps() + "). Accepted " + ctx.updates.size() + " change(s).",
+                    null, List.copyOf(ctx.audits), List.copyOf(ctx.updates.values()),
+                    ctx.market.latestP2pTimestampMs()));
+        }
+
+        return llmClient.sendTurn(ctx.endpoint, ctx.config.temperature(),
+                        ctx.config.systemInstruction(), history, TOOL_SPECS)
+                .thenCompose(turn -> {
+                    if (turn.error() != null) {
+                        return CompletableFuture.completedFuture(new LoopState(
+                                RunStatus.ERROR, stepIndex + 1,
+                                null, turn.error(),
+                                List.copyOf(ctx.audits), List.copyOf(ctx.updates.values()), 0L));
+                    }
+                    history.add(ConversationTurn.assistant(turn.text(), turn.toolCalls()));
+                    if (turn.toolCalls().isEmpty()) {
+                        String summary = (turn.text() != null && !turn.text().isBlank())
+                                ? turn.text().trim()
+                                : "Completed with " + ctx.updates.size() + " change(s).";
+                        return CompletableFuture.completedFuture(new LoopState(
+                                RunStatus.SUCCESS, stepIndex + 1,
+                                summary, null,
+                                List.copyOf(ctx.audits), List.copyOf(ctx.updates.values()),
+                                ctx.market.latestP2pTimestampMs()));
+                    }
+                    for (ToolCall call : turn.toolCalls()) {
+                        String resultJson = executeTool(ctx, call);
+                        history.add(ConversationTurn.toolResult(call.id(), call.name(), resultJson));
+                    }
+                    return runStep(ctx, history, stepIndex + 1);
+                });
+    }
+
+    private String executeTool(LoopContext ctx, ToolCall call) {
+        return switch (call.name()) {
+            case "get_p2p_market_summary" -> handleMarketSummary(ctx, call.arguments());
+            case "get_item_transactions" -> handleItemTransactions(ctx, call.arguments());
+            case "get_current_prices" -> handleCurrentPrices(ctx, call.arguments());
+            case "propose_price_change" -> handleProposePriceChange(ctx, call.arguments());
+            default -> errorJson("Unknown tool: " + call.name());
+        };
+    }
+
+    private String handleMarketSummary(LoopContext ctx, JsonObject args) {
+        int limit = getInt(args, "limit", 20);
+        String sortBy = getString(args, "sort_by", "p2p_trades");
+        JsonArray arr = new JsonArray();
+        for (ItemMarketStats s : ctx.market.topItems(limit, sortBy)) {
+            BaseItemInfo info = ctx.catalog.get(s.marketKey());
+            if (info == null) continue;
+            JsonObject obj = new JsonObject();
+            obj.addProperty("market_key", s.marketKey());
+            obj.addProperty("p2p_trades", s.p2pTradeCount());
+            obj.addProperty("p2p_quantity", s.p2pTotalQuantity());
+            obj.addProperty("unique_buyers", s.uniqueBuyers());
+            obj.addProperty("unique_sellers", s.uniqueSellers());
+            obj.addProperty("unique_traders", s.uniqueTraders());
+            obj.addProperty("vwap", round2(s.vwap()));
+            obj.addProperty("median_unit", round2(s.medianUnitPrice()));
+            obj.addProperty("min_unit", round2(s.minUnitPrice()));
+            obj.addProperty("max_unit", round2(s.maxUnitPrice()));
+            obj.addProperty("shop_buy_qty", s.shopBuyQuantity());
+            obj.addProperty("shop_sell_qty", s.shopSellQuantity());
+            obj.addProperty("base_buy", info.baseBuy());
+            obj.addProperty("base_sell", info.baseSell());
+            arr.add(obj);
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("total_p2p_trades", ctx.market.totalP2pTrades());
+        out.add("items", arr);
+        return out.toString();
+    }
+
+    private String handleItemTransactions(LoopContext ctx, JsonObject args) {
+        String key = getString(args, "market_key", "");
+        int limit = Math.clamp(getInt(args, "limit", 15), 1, 40);
+        ItemMarketStats stats = ctx.market.items().get(key);
+        if (stats == null) {
+            return errorJson("No transactions found in lookback window for " + key);
+        }
+        JsonArray arr = new JsonArray();
+        int count = 0;
+        for (AnonymizedTrade t : stats.recentTrades()) {
+            if (count++ >= limit) break;
+            JsonObject obj = new JsonObject();
+            obj.addProperty("timestamp_ms", t.timestampMs());
+            obj.addProperty("kind", t.kind());
+            obj.addProperty("source", t.source());
+            obj.addProperty("quantity", t.quantity());
+            obj.addProperty("total_amount", t.totalAmount());
+            obj.addProperty("unit_price", round2(t.unitPrice()));
+            obj.addProperty("actor", t.actor());
+            obj.addProperty("counterparty", t.counterparty());
+            arr.add(obj);
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("market_key", key);
+        out.add("trades", arr);
+        return out.toString();
+    }
+
+    private String handleCurrentPrices(LoopContext ctx, JsonObject args) {
+        JsonArray arr = new JsonArray();
+        if (args.has("market_keys") && args.get("market_keys").isJsonArray()) {
+            for (JsonElement el : args.getAsJsonArray("market_keys")) {
+                if (!el.isJsonPrimitive()) continue;
+                String key = el.getAsString();
+                BaseItemInfo info = ctx.catalog.get(key);
+                if (info == null) continue;
+                AiPriceOverride ov = ctx.updates.getOrDefault(key, ctx.existingOverrides.get(key));
+                JsonObject obj = new JsonObject();
+                obj.addProperty("market_key", key);
+                obj.addProperty("base_buy", info.baseBuy());
+                obj.addProperty("base_sell", info.baseSell());
+                if (ov != null && ov.buyPrice() != null) obj.addProperty("ai_buy_override", ov.buyPrice());
+                if (ov != null && ov.sellPrice() != null) obj.addProperty("ai_sell_override", ov.sellPrice());
+                obj.addProperty("current_effective_buy", info.effectiveBuy());
+                obj.addProperty("dynamic_pricing_active", info.dynamicActive());
+                arr.add(obj);
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.add("prices", arr);
+        return out.toString();
+    }
+
+    private String handleProposePriceChange(LoopContext ctx, JsonObject args) {
+        String key = getString(args, "market_key", "").trim();
+        Long newBuy = getNullableLong(args, "new_buy");
+        Long newSell = getNullableLong(args, "new_sell");
+        String reason = getString(args, "reason", "");
+
+        BaseItemInfo info = ctx.catalog.get(key);
+        if (info == null) {
+            ctx.audits.add(new AuditEntry(key, null, newBuy, null, newSell,
+                    AuditOutcome.REJECTED, reason, "Unknown market_key."));
+            return errorJson("Unknown market_key: " + key);
+        }
+        if (ctx.updates.containsKey(key)) {
+            return errorJson("Already updated " + key + " during this run.");
+        }
+
+        AiPriceOverride existing = ctx.existingOverrides.get(key);
+        ItemMarketStats stats = ctx.market.items().get(key);
+        AiPriceGuardrails.Proposal proposal = new AiPriceGuardrails.Proposal(key, newBuy, newSell, reason);
+        AiPriceGuardrails.Evaluation eval = AiPriceGuardrails.evaluate(
+                proposal, info.baseBuy(), info.baseSell(), existing, stats,
+                ctx.config, ctx.updates.size(), ctx.nowMs);
+
+        ctx.audits.add(new AuditEntry(
+                key,
+                eval.oldBuy() != null ? eval.oldBuy() : (info.baseBuy() > 0 ? info.baseBuy() : null),
+                eval.accepted() ? eval.newBuy() : newBuy,
+                eval.oldSell() != null ? eval.oldSell() : (info.baseSell() > 0 ? info.baseSell() : null),
+                eval.accepted() ? eval.newSell() : newSell,
+                eval.outcome(),
+                reason,
+                eval.note()
+        ));
+
+        JsonObject res = new JsonObject();
+        res.addProperty("market_key", key);
+        res.addProperty("accepted", eval.accepted());
+        res.addProperty("outcome", eval.outcome().name());
+        if (eval.newBuy() != null) res.addProperty("applied_buy", eval.newBuy());
+        if (eval.newSell() != null) res.addProperty("applied_sell", eval.newSell());
+        if (eval.note() != null) res.addProperty("note", eval.note());
+
+        if (eval.accepted()) {
+            ctx.updates.put(key, new AiPriceOverride(
+                    key, eval.newBuy(), eval.newSell(), ctx.nowMs, reason));
+        }
+        return res.toString();
+    }
+
+    private void finishRun(
+            MinecraftServer server,
+            long startedAt,
+            boolean dryRun,
+            RunStatus status,
+            int stepsUsed,
+            @Nullable String summary,
+            @Nullable String error,
+            List<AuditEntry> audits,
+            List<AiPriceOverride> updates,
+            long latestP2pMs,
+            @Nullable Consumer<RunOutcome> onComplete
+    ) {
+        server.execute(() -> {
+            try {
+                long finishedAt = System.currentTimeMillis();
+                List<AiPriceOverride> toCommit = (!dryRun && status == RunStatus.SUCCESS) ? updates : List.of();
+                RunRecord record = new RunRecord(startedAt, finishedAt, dryRun, status, stepsUsed, summary, error);
+                long runId = store.recordRunAndApply(record, audits, toCommit);
+                if (status == RunStatus.SUCCESS && latestP2pMs > lastProcessedP2pMs) {
+                    lastProcessedP2pMs = latestP2pMs;
+                }
+                if (status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN) {
+                    LOGGER.warn("[EconomyCraft-AiPricing] Run #{} finished with {}: {}", runId, status, error);
+                } else {
+                    LOGGER.info("[EconomyCraft-AiPricing] Run #{} finished ({}, dry_run={}, steps={}, proposals={}, applied={}): {}",
+                            runId, status, dryRun, stepsUsed, audits.size(), toCommit.size(), summary);
+                }
+                if (onComplete != null) {
+                    String msg = status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN
+                            ? (error != null ? error : status.name())
+                            : (summary != null ? summary : status.name());
+                    onComplete.accept(new RunOutcome(runId, status, dryRun, stepsUsed, updates.size(), msg));
+                }
+            } finally {
+                running.set(false);
+            }
+        });
+    }
+
+    private static String buildInitialUserPrompt(AiPricingConfig config, MarketSnapshot market) {
+        return "Analyze the last " + config.lookbackHours() + " hour(s) of P2P and server shop activity "
+                + "(" + market.totalP2pTrades() + " P2P trades across " + market.items().size() + " item(s)). "
+                + "Constraints: max_changes_per_run=" + config.maxChangesPerRun()
+                + ", max_percent_change=" + Math.round(config.maxPercentChangePerRun() * 100) + "%"
+                + ", base_bounds=[" + config.minMultiplierVsBase() + "x, " + config.maxMultiplierVsBase() + "x]"
+                + ", min_unique_traders=" + config.minUniqueTraders()
+                + ", min_trade_count=" + config.minTradeCount()
+                + ", min_buy_sell_spread=" + Math.round(config.minBuySellSpread() * 100) + "%"
+                + ", dry_run=" + config.dryRun() + ". "
+                + "Start by calling get_p2p_market_summary.";
+    }
+
+    private static List<ToolSpec> buildToolSpecs() {
+        List<ToolSpec> specs = new ArrayList<>();
+
+        JsonObject summaryProps = new JsonObject();
+        summaryProps.add("limit", schemaProp("integer", "Max items to return (1-50)."));
+        summaryProps.add("sort_by", schemaProp("string", "Sort order: p2p_trades, p2p_volume, or shop_volume."));
+        specs.add(new ToolSpec("get_p2p_market_summary",
+                "Returns aggregated P2P trade stats (VWAP, median, unique traders) and /shop + /sell volume.",
+                objectSchema(summaryProps, List.of())));
+
+        JsonObject txProps = new JsonObject();
+        txProps.add("market_key", schemaProp("string", "Catalog market key (e.g. minecraft:diamond)."));
+        txProps.add("limit", schemaProp("integer", "Max recent trades to return (1-40)."));
+        specs.add(new ToolSpec("get_item_transactions",
+                "Returns anonymized recent P2P and server shop transactions for one item.",
+                objectSchema(txProps, List.of("market_key"))));
+
+        JsonObject priceProps = new JsonObject();
+        JsonObject keyArr = new JsonObject();
+        keyArr.addProperty("type", "array");
+        keyArr.addProperty("description", "List of catalog market keys to inspect.");
+        JsonObject strItems = new JsonObject();
+        strItems.addProperty("type", "string");
+        keyArr.add("items", strItems);
+        priceProps.add("market_keys", keyArr);
+        specs.add(new ToolSpec("get_current_prices",
+                "Returns base prices.json values, active AI overrides, and current effective /shop buy prices.",
+                objectSchema(priceProps, List.of("market_keys"))));
+
+        JsonObject propProps = new JsonObject();
+        propProps.add("market_key", schemaProp("string", "Catalog market key to adjust."));
+        propProps.add("new_buy", schemaProp("integer", "Proposed new base /shop buy price (omit if unchanged)."));
+        propProps.add("new_sell", schemaProp("integer", "Proposed new base /sell sell price (omit if unchanged)."));
+        propProps.add("reason", schemaProp("string", "Concise evidence-based reason citing P2P stats."));
+        specs.add(new ToolSpec("propose_price_change",
+                "Submits a price adjustment for one item. Guardrails validate immediately and return accepted/clamped/rejected status.",
+                objectSchema(propProps, List.of("market_key", "reason"))));
+
+        return List.copyOf(specs);
+    }
+
+    private static JsonObject objectSchema(JsonObject properties, List<String> required) {
+        JsonObject schema = new JsonObject();
+        schema.addProperty("type", "object");
+        schema.add("properties", properties);
+        if (!required.isEmpty()) {
+            JsonArray req = new JsonArray();
+            for (String r : required) req.add(r);
+            schema.add("required", req);
+        }
+        return schema;
+    }
+
+    private static JsonObject schemaProp(String type, String description) {
+        JsonObject prop = new JsonObject();
+        prop.addProperty("type", type);
+        prop.addProperty("description", description);
+        return prop;
+    }
+
+    private static String errorJson(String message) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("error", message);
+        return obj.toString();
+    }
+
+    private static String getString(JsonObject obj, String key, String fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        return obj.get(key).getAsString();
+    }
+
+    private static int getInt(JsonObject obj, String key, int fallback) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return fallback;
+        try {
+            return obj.get(key).getAsInt();
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    @Nullable
+    private static Long getNullableLong(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return null;
+        try {
+            return Math.round(obj.get(key).getAsDouble());
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+
+    private record BaseItemInfo(String key, long baseBuy, long baseSell, boolean dynamicActive, long effectiveBuy) {}
+
+    private static final class LoopContext {
+        final AiPricingConfig config;
+        final AiPricingConfig.ResolvedEndpoint endpoint;
+        final Map<String, BaseItemInfo> catalog;
+        final Map<String, AiPriceOverride> existingOverrides;
+        final MarketSnapshot market;
+        final long nowMs;
+        final List<AuditEntry> audits = new ArrayList<>();
+        final Map<String, AiPriceOverride> updates = new LinkedHashMap<>();
+
+        LoopContext(AiPricingConfig config, AiPricingConfig.ResolvedEndpoint endpoint,
+                    Map<String, BaseItemInfo> catalog, Map<String, AiPriceOverride> existingOverrides,
+                    MarketSnapshot market, long nowMs) {
+            this.config = config;
+            this.endpoint = endpoint;
+            this.catalog = catalog;
+            this.existingOverrides = existingOverrides;
+            this.market = market;
+            this.nowMs = nowMs;
+        }
+    }
+
+    private record LoopState(
+            RunStatus status,
+            int stepsUsed,
+            @Nullable String summary,
+            @Nullable String error,
+            List<AuditEntry> audits,
+            List<AiPriceOverride> updates,
+            long latestP2pMs
+    ) {}
+
+    public record RunOutcome(
+            long runId,
+            RunStatus status,
+            boolean dryRun,
+            int stepsUsed,
+            int proposedChanges,
+            String message
+    ) {}
+}

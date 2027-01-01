@@ -118,8 +118,51 @@ public final class EconomyDatabase implements AutoCloseable {
             """);
             createVillagerTables(st);
             createPlayerShopTables(st);
+            createAiPricingTables(st);
         }
         initialized = true;
+    }
+
+    /** AI-managed price overrides, agent run history, and per-item decision audit log. */
+    private static void createAiPricingTables(Statement st) throws SQLException {
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS ai_price_overrides (
+                market_key TEXT PRIMARY KEY,
+                buy_price INTEGER,
+                sell_price INTEGER,
+                updated_at INTEGER NOT NULL,
+                last_reason TEXT
+            );
+        """);
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS ai_pricing_runs (
+                run_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                started_at INTEGER NOT NULL,
+                finished_at INTEGER NOT NULL,
+                dry_run INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                steps_used INTEGER NOT NULL,
+                summary TEXT,
+                error TEXT
+            );
+        """);
+        st.execute("""
+            CREATE TABLE IF NOT EXISTS ai_pricing_audit (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                run_id INTEGER NOT NULL,
+                market_key TEXT NOT NULL,
+                old_buy INTEGER,
+                new_buy INTEGER,
+                old_sell INTEGER,
+                new_sell INTEGER,
+                outcome TEXT NOT NULL,
+                reason TEXT,
+                guardrail_note TEXT,
+                FOREIGN KEY (run_id) REFERENCES ai_pricing_runs(run_id) ON DELETE CASCADE
+            );
+        """);
+        st.execute("CREATE INDEX IF NOT EXISTS idx_ai_pricing_audit_run " +
+                "ON ai_pricing_audit(run_id);");
     }
 
     /** Player-sold shop stock and its exact paid-price history for the rolling price floor. */
@@ -397,6 +440,207 @@ public final class EconomyDatabase implements AutoCloseable {
                 throw playerShopFailure("clear stock", marketKey, e);
             }
         });
+    }
+
+    /** Loads all persisted AI price overrides keyed by {@code market_key}. */
+    public synchronized java.util.Map<String, com.reazip.economycraft.aipricing.AiPriceStore.AiPriceOverride> loadAiPriceOverrides() {
+        ensureOpen();
+        java.util.Map<String, com.reazip.economycraft.aipricing.AiPriceStore.AiPriceOverride> out = new java.util.LinkedHashMap<>();
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT market_key, buy_price, sell_price, updated_at, last_reason FROM ai_price_overrides");
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                String key = rs.getString(1);
+                Long buy = readNullableLong(rs, 2);
+                Long sell = readNullableLong(rs, 3);
+                long updatedAt = rs.getLong(4);
+                String reason = rs.getString(5);
+                out.put(key, new com.reazip.economycraft.aipricing.AiPriceStore.AiPriceOverride(key, buy, sell, updatedAt, reason));
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("[EconomyCraft-DB] Failed to load AI price overrides", e);
+        }
+    }
+
+    /** Atomically records an AI pricing run, its audit rows, and any applied price overrides. */
+    public synchronized long recordAiPricingRun(
+            com.reazip.economycraft.aipricing.AiPriceStore.RunRecord run,
+            List<com.reazip.economycraft.aipricing.AiPriceStore.AuditEntry> audits,
+            List<com.reazip.economycraft.aipricing.AiPriceStore.AiPriceOverride> updatesToApply
+    ) {
+        final long[] runId = {-1L};
+        runInTransaction(() -> {
+            try (PreparedStatement ps = connection.prepareStatement("""
+                    INSERT INTO ai_pricing_runs (started_at, finished_at, dry_run, status, steps_used, summary, error)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, Statement.RETURN_GENERATED_KEYS)) {
+                ps.setLong(1, run.startedAt());
+                ps.setLong(2, run.finishedAt());
+                ps.setInt(3, run.dryRun() ? 1 : 0);
+                ps.setString(4, run.status().name());
+                ps.setInt(5, run.stepsUsed());
+                ps.setString(6, run.summary());
+                ps.setString(7, run.error());
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        runId[0] = keys.getLong(1);
+                    }
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("[EconomyCraft-DB] Failed to record AI pricing run", e);
+            }
+
+            if (audits != null && !audits.isEmpty() && runId[0] >= 0) {
+                try (PreparedStatement ps = connection.prepareStatement("""
+                        INSERT INTO ai_pricing_audit (run_id, market_key, old_buy, new_buy, old_sell, new_sell, outcome, reason, guardrail_note)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """)) {
+                    for (var entry : audits) {
+                        ps.setLong(1, runId[0]);
+                        ps.setString(2, entry.marketKey());
+                        setNullableLong(ps, 3, entry.oldBuy());
+                        setNullableLong(ps, 4, entry.newBuy());
+                        setNullableLong(ps, 5, entry.oldSell());
+                        setNullableLong(ps, 6, entry.newSell());
+                        ps.setString(7, entry.outcome().name());
+                        ps.setString(8, entry.reason());
+                        ps.setString(9, entry.guardrailNote());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                } catch (SQLException e) {
+                    throw new IllegalStateException("[EconomyCraft-DB] Failed to record AI pricing audit rows", e);
+                }
+            }
+
+            if (updatesToApply != null && !updatesToApply.isEmpty()) {
+                try (PreparedStatement ps = connection.prepareStatement("""
+                        INSERT INTO ai_price_overrides (market_key, buy_price, sell_price, updated_at, last_reason)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT(market_key) DO UPDATE SET
+                            buy_price = excluded.buy_price,
+                            sell_price = excluded.sell_price,
+                            updated_at = excluded.updated_at,
+                            last_reason = excluded.last_reason
+                        """)) {
+                    for (var update : updatesToApply) {
+                        ps.setString(1, update.marketKey());
+                        setNullableLong(ps, 2, update.buyPrice());
+                        setNullableLong(ps, 3, update.sellPrice());
+                        ps.setLong(4, update.updatedAt());
+                        ps.setString(5, update.lastReason());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                } catch (SQLException e) {
+                    throw new IllegalStateException("[EconomyCraft-DB] Failed to apply AI price overrides", e);
+                }
+            }
+        });
+        return runId[0];
+    }
+
+    /** Deletes one AI price override. Returns true when a row was removed. */
+    public synchronized boolean deleteAiPriceOverride(String marketKey) {
+        ensureOpen();
+        try (PreparedStatement ps = connection.prepareStatement(
+                "DELETE FROM ai_price_overrides WHERE market_key = ?")) {
+            ps.setString(1, marketKey);
+            return ps.executeUpdate() > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("[EconomyCraft-DB] Failed to delete AI price override for " + marketKey, e);
+        }
+    }
+
+    /** Deletes all AI price overrides and returns how many rows were removed. */
+    public synchronized int clearAiPriceOverrides() {
+        ensureOpen();
+        try (PreparedStatement ps = connection.prepareStatement("DELETE FROM ai_price_overrides")) {
+            return ps.executeUpdate();
+        } catch (SQLException e) {
+            throw new IllegalStateException("[EconomyCraft-DB] Failed to clear AI price overrides", e);
+        }
+    }
+
+    /** Returns the most recent AI pricing runs, newest first. */
+    public synchronized List<com.reazip.economycraft.aipricing.AiPriceStore.RunSummary> getRecentAiPricingRuns(int limit) {
+        ensureOpen();
+        List<com.reazip.economycraft.aipricing.AiPriceStore.RunSummary> out = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement("""
+                SELECT r.run_id, r.started_at, r.finished_at, r.dry_run, r.status, r.steps_used,
+                       r.summary, r.error, COUNT(a.id) AS audit_count
+                FROM ai_pricing_runs r
+                LEFT JOIN ai_pricing_audit a ON a.run_id = r.run_id
+                GROUP BY r.run_id
+                ORDER BY r.run_id DESC
+                LIMIT ?
+                """)) {
+            ps.setInt(1, Math.max(1, limit));
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new com.reazip.economycraft.aipricing.AiPriceStore.RunSummary(
+                            rs.getLong(1),
+                            rs.getLong(2),
+                            rs.getLong(3),
+                            rs.getInt(4) != 0,
+                            com.reazip.economycraft.aipricing.AiPriceStore.RunStatus.valueOf(rs.getString(5)),
+                            rs.getInt(6),
+                            rs.getString(7),
+                            rs.getString(8),
+                            rs.getInt(9)
+                    ));
+                }
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("[EconomyCraft-DB] Failed to read AI pricing runs", e);
+        }
+    }
+
+    /** Returns the audit rows belonging to a single AI pricing run. */
+    public synchronized List<com.reazip.economycraft.aipricing.AiPriceStore.AuditEntry> getAiPricingAudit(long runId) {
+        ensureOpen();
+        List<com.reazip.economycraft.aipricing.AiPriceStore.AuditEntry> out = new ArrayList<>();
+        try (PreparedStatement ps = connection.prepareStatement("""
+                SELECT market_key, old_buy, new_buy, old_sell, new_sell, outcome, reason, guardrail_note
+                FROM ai_pricing_audit
+                WHERE run_id = ?
+                ORDER BY id ASC
+                """)) {
+            ps.setLong(1, runId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new com.reazip.economycraft.aipricing.AiPriceStore.AuditEntry(
+                            rs.getString(1),
+                            readNullableLong(rs, 2),
+                            readNullableLong(rs, 3),
+                            readNullableLong(rs, 4),
+                            readNullableLong(rs, 5),
+                            com.reazip.economycraft.aipricing.AiPriceStore.AuditOutcome.valueOf(rs.getString(6)),
+                            rs.getString(7),
+                            rs.getString(8)
+                    ));
+                }
+            }
+            return out;
+        } catch (SQLException e) {
+            throw new IllegalStateException("[EconomyCraft-DB] Failed to read AI pricing audit for run " + runId, e);
+        }
+    }
+
+    private static Long readNullableLong(ResultSet rs, int column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
+    private static void setNullableLong(PreparedStatement ps, int index, Long value) throws SQLException {
+        if (value == null) {
+            ps.setNull(index, java.sql.Types.INTEGER);
+        } else {
+            ps.setLong(index, value);
+        }
     }
 
     /**

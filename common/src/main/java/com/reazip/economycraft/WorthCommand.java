@@ -69,7 +69,7 @@ public final class WorthCommand {
 
         boolean buyable = prices.isBuyable(stack, entry);
         String buy = buyable ? formatAmount(eco.getEffectiveBuyPrice(entry), amount) : "";
-        Long unitSell = prices.getUnitSell(stack, entry);
+        Long unitSell = eco.getEffectiveSellPrice(stack, entry);
         String sell = formatSell(unitSell == null ? 0 : unitSell, amount);
         if (buy == null || sell == null) {
             source.sendFailure(Component.literal("Amount is too large.").withStyle(ChatFormatting.RED));

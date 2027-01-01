@@ -294,6 +294,25 @@
     "dialogue_system_instruction": "Dialogue Instructions:\n1. Keep it short and easy to understand: most lines should be under 15 words. Avoid overly complex prose or purple vocabulary.\n2. Speak in exactly 1 concise, conversational sentence matching your personality, quirk, and relationship with this player.\n3. Address the player or your past memories directly when appropriate.\n4. Villagers have quirky mannerisms: occasionally mutter or hum ('Hmm...', 'Huh?', 'Haah...'), but vary how you speak and DO NOT start every line with 'Hrmm...'.\n5. Respond strictly with valid JSON with fields:\n   {\n     \"dialogue\": \"<your concise line>\",\n     \"sentiment_delta\": <-2 to 5 integer>\n   }",
     "base_url": "https://generativelanguage.googleapis.com"
   },
+  "ai_pricing": {
+    "enabled": false,
+    "dry_run": true,
+    "interval_minutes": 60,
+    "lookback_hours": 24,
+    "max_steps": 8,
+    "max_changes_per_run": 15,
+    "max_percent_change_per_run": 0.15,
+    "min_multiplier_vs_base": 0.5,
+    "max_multiplier_vs_base": 3.0,
+    "min_unique_traders": 2,
+    "min_trade_count": 3,
+    "min_buy_sell_spread": 0.1,
+    "item_cooldown_minutes": 60,
+    "base_url": "",
+    "api_key": "",
+    "model": "",
+    "temperature": 0.2
+  },
   "motd": {
     "enabled": true,
     "delay_ticks": 40,

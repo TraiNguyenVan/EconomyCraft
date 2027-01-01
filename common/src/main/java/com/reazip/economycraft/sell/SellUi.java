@@ -104,11 +104,11 @@ public final class SellUi {
             if (entry == null) return false;
             if (!EconomyConfig.get().shop.stock.pristineOnly) return true;
             return entry.customItem() == null && !prices.isDamaged(stack) && prices.matches(stack, entry)
-                    && unitSell == entry.unitSell();
+                    && unitSell == manager.getEffectiveBaseSellPrice(entry);
         }
 
         private void previewStack(ItemStack stack, PreviewAccumulator acc) {
-            Long unitSell = SellService.sellableUnitSell(prices, stack);
+            Long unitSell = SellService.sellableUnitSell(manager, stack);
             addPreview(acc, stack, unitSell);
             if (restocksShop(stack, unitSell)) acc.restocked += stack.getCount();
         }
@@ -130,7 +130,7 @@ public final class SellUi {
             NonNullList<ItemStack> inner = readShulkerContents(box);
             if (inner == null) return false;
             for (ItemStack innerStack : inner) {
-                if (!innerStack.isEmpty() && SellService.sellableUnitSell(prices, innerStack) != null) return true;
+                if (!innerStack.isEmpty() && SellService.sellableUnitSell(manager, innerStack) != null) return true;
             }
             return false;
         }
@@ -143,7 +143,7 @@ public final class SellUi {
             long before = acc.total;
             for (ItemStack innerStack : inner) {
                 if (innerStack.isEmpty()) continue;
-                Long unitSell = SellService.sellableUnitSell(prices, innerStack);
+                Long unitSell = SellService.sellableUnitSell(manager, innerStack);
                 if (unitSell == null) {
                     allSellable = false;
                     continue;
@@ -173,7 +173,7 @@ public final class SellUi {
                     boolean allContentsSellable = previewShulkerContents(stack, acc);
                     if (shulkerMode == ShulkerSellMode.CONTENTS_ONLY) continue;
                     if (allContentsSellable) {
-                        addPreview(acc, stack, SellService.sellableUnitSellIgnoringContents(prices, stack));
+                        addPreview(acc, stack, SellService.sellableUnitSellIgnoringContents(manager, stack));
                     }
                     continue;
                 }
@@ -218,7 +218,7 @@ public final class SellUi {
             if (isShulkerCandidate(stack)) {
                 return shulkerMode != ShulkerSellMode.DISALLOW && hasSellableShulkerContent(stack);
             }
-            return SellService.sellableUnitSell(prices, stack) != null;
+            return SellService.sellableUnitSell(manager, stack) != null;
         }
 
         private void cycleShulkerMode() {
@@ -316,7 +316,7 @@ public final class SellUi {
 
             for (ItemStack innerStack : inner) {
                 if (innerStack.isEmpty()) continue;
-                Long unitSell = SellService.sellableUnitSell(prices, innerStack);
+                Long unitSell = SellService.sellableUnitSell(manager, innerStack);
                 if (unitSell == null) continue;
                 sellStack(player, innerStack, unitSell, totals);
             }
@@ -343,7 +343,7 @@ public final class SellUi {
                 }
                 if (keepBox) continue;
 
-                Long unitSell = SellService.sellableUnitSell(prices, stack);
+                Long unitSell = SellService.sellableUnitSell(manager, stack);
                 if (unitSell != null) {
                     sellStack(player, stack, unitSell, totals);
                 } else if (isShulkerCandidate(stack)) {

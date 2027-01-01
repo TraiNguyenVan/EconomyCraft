@@ -499,14 +499,15 @@ public final class ShopUi {
                 long unitBuy = stockUnitPrice(eco, entry);
                 long stock = stock(eco, entry.key());
                 int stackAmount = (int) Math.min(stackSize, Math.min(Integer.MAX_VALUE, stock));
-                boolean canSell = entry.unitSell() > 0 && EconomyConfig.get().selling.enabled;
+                long unitSell = eco.getEffectiveBaseSellPrice(entry);
+                boolean canSell = unitSell > 0 && EconomyConfig.get().selling.enabled;
                 boolean hasContents = MenuUiSupport.hasContainerContents(display);
 
                 List<Component> lore = new ArrayList<>();
                 Component buyLore = MenuUiSupport.labeledValue("Buy", EconomyCraft.formatMoney(unitBuy), MenuUiSupport.LABEL_PRIMARY_COLOR);
                 lore.add(MenuUiSupport.labeledValue("Stock", Long.toString(stock), MenuUiSupport.LABEL_PRIMARY_COLOR));
                 if (canSell) {
-                    Component sellLore = MenuUiSupport.labeledValue("Sell", EconomyCraft.formatMoney(entry.unitSell()), MenuUiSupport.LABEL_PRIMARY_COLOR);
+                    Component sellLore = MenuUiSupport.labeledValue("Sell", EconomyCraft.formatMoney(unitSell), MenuUiSupport.LABEL_PRIMARY_COLOR);
                     lore.add(MenuUiSupport.joinLore(buyLore, sellLore));
                 } else {
                     lore.add(buyLore);
@@ -514,7 +515,7 @@ public final class ShopUi {
 
                 if (stackSize > 1) {
                     Long buyStack = ShopDisplay.safeMultiply(unitBuy, stackAmount);
-                    Long sellStack = ShopDisplay.safeMultiply(entry.unitSell(), stackSize);
+                    Long sellStack = ShopDisplay.safeMultiply(unitSell, stackSize);
                     if (buyStack != null) {
                         String label = "In stock (" + stackAmount + ")";
                         if (canSell && sellStack != null) {
@@ -747,7 +748,8 @@ public final class ShopUi {
         }
 
         private void handleSell(PriceRegistry.PriceEntry entry, int amount) {
-            if (!EconomyConfig.get().selling.enabled || entry.unitSell() <= 0) {
+            long unitSell = eco.getEffectiveBaseSellPrice(entry);
+            if (!EconomyConfig.get().selling.enabled || unitSell <= 0) {
                 EconomySounds.failure(viewer);
                 viewer.sendSystemMessage(Component.literal("This item cannot be sold.").withStyle(ChatFormatting.RED));
                 return;
@@ -762,7 +764,7 @@ public final class ShopUi {
             }
 
             int toSell = Math.min(amount, have);
-            Long total = ShopDisplay.safeMultiply(entry.unitSell(), toSell);
+            Long total = ShopDisplay.safeMultiply(unitSell, toSell);
             if (total == null) {
                 EconomySounds.failure(viewer);
                 viewer.sendSystemMessage(Component.literal("Price too large.").withStyle(ChatFormatting.RED));

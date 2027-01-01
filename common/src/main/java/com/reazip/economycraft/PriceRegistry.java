@@ -348,13 +348,18 @@ public final class PriceRegistry {
     }
 
     public Long getUnitSell(ItemStack stack, PriceEntry p) {
-        if (p == null || p.unitSell() <= 0) return null;
-        if (p.customItem() != null) return p.unitSell();
+        return getUnitSell(stack, p, null);
+    }
+
+    public Long getUnitSell(ItemStack stack, PriceEntry p, @Nullable Long baseSellOverride) {
+        long baseSell = baseSellOverride != null ? baseSellOverride : (p != null ? p.unitSell() : 0L);
+        if (p == null || baseSell <= 0) return null;
+        if (p.customItem() != null) return baseSell;
         long total;
         try {
             total = stack.is(Items.ENCHANTED_BOOK)
-                    ? Math.max(p.unitSell(), enchantmentSellValue(storedEnchantments(stack)))
-                    : Math.addExact(p.unitSell(), enchantmentSellValue(stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)));
+                    ? Math.max(baseSell, enchantmentSellValue(storedEnchantments(stack)))
+                    : Math.addExact(baseSell, enchantmentSellValue(stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)));
         } catch (ArithmeticException ex) {
             return null;
         }
