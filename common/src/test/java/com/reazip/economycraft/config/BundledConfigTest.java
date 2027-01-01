@@ -176,6 +176,7 @@ class BundledConfigTest {
         return typePackage != null
                 && (typePackage.getName().equals("com.reazip.economycraft.config")
                     || typePackage.getName().equals("com.reazip.economycraft.gossip")
+                    || typePackage.getName().equals("com.reazip.economycraft.aipricing")
                     || value.getClass().getEnclosingClass() == EconomyConfig.class)
                 && !value.getClass().isEnum();
     }

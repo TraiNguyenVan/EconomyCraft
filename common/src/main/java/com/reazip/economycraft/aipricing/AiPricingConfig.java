@@ -2,6 +2,7 @@ package com.reazip.economycraft.aipricing;
 
 import com.google.gson.TypeAdapter;
 import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.annotations.SerializedName;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.JsonWriter;
@@ -21,24 +22,24 @@ import java.util.function.Function;
  */
 @JsonAdapter(AiPricingConfig.Adapter.class)
 public record AiPricingConfig(
-        boolean enabled,
-        boolean dryRun,
-        int intervalMinutes,
-        int lookbackHours,
-        int maxSteps,
-        int maxChangesPerRun,
-        double maxPercentChangePerRun,
-        double minMultiplierVsBase,
-        double maxMultiplierVsBase,
-        int minUniqueTraders,
-        int minTradeCount,
-        double minBuySellSpread,
-        int itemCooldownMinutes,
-        String baseUrl,
-        String apiKey,
-        String model,
-        double temperature,
-        String systemInstruction
+        @SerializedName("enabled") boolean enabled,
+        @SerializedName("dry_run") boolean dryRun,
+        @SerializedName("interval_minutes") int intervalMinutes,
+        @SerializedName("lookback_hours") int lookbackHours,
+        @SerializedName("max_steps") int maxSteps,
+        @SerializedName("max_changes_per_run") int maxChangesPerRun,
+        @SerializedName("max_percent_change_per_run") double maxPercentChangePerRun,
+        @SerializedName("min_multiplier_vs_base") double minMultiplierVsBase,
+        @SerializedName("max_multiplier_vs_base") double maxMultiplierVsBase,
+        @SerializedName("min_unique_traders") int minUniqueTraders,
+        @SerializedName("min_trade_count") int minTradeCount,
+        @SerializedName("min_buy_sell_spread") double minBuySellSpread,
+        @SerializedName("item_cooldown_minutes") int itemCooldownMinutes,
+        @SerializedName("base_url") String baseUrl,
+        @SerializedName("api_key") String apiKey,
+        @SerializedName("model") String model,
+        @SerializedName("temperature") double temperature,
+        @SerializedName("system_instruction") String systemInstruction
 ) {
     private static final Logger LOGGER = LogUtils.getLogger();
 
