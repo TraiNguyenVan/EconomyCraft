@@ -286,12 +286,14 @@ public final class SellUi {
             String detail = EconomyCraft.describeItem(split.serverRemaining(), stack.getHoverName().getString());
             boolean[] sold = {false};
             boolean restock = restocksShop(stack, unitSell);
+            PriceRegistry.PriceEntry resolved = prices.resolve(stack);
+            String marketKey = resolved != null ? resolved.key() : null;
             BuybackTransfers.run(manager, () -> {
                 var result = manager.addMoney(player.getUUID(), potential, EconomySources.SHOP_SALE, detail,
-                        TransactionItems.keyOf(stack));
+                        null, TransactionItems.keyOf(stack), split.serverRemaining(), marketKey);
                 if (!result.successful()) return;
-                if (restock) {
-                    manager.getPlayerShopStock().deposit(prices.resolve(stack).key(), split.serverRemaining(),
+                if (restock && resolved != null) {
+                    manager.getPlayerShopStock().deposit(resolved.key(), split.serverRemaining(),
                             unitSell, System.currentTimeMillis());
                 }
                 sold[0] = true;

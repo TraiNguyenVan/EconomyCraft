@@ -2,9 +2,13 @@ package com.reazip.economycraft.aipricing;
 
 import com.reazip.economycraft.EconomySources;
 import com.reazip.economycraft.api.v1.BalanceMutationType;
+import com.reazip.economycraft.quests.QuestManager;
 import com.reazip.economycraft.util.TransactionEntry;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -53,7 +57,7 @@ public final class MarketHistoryAggregator {
                 case P2P -> {
                     acc.p2pTradeCount++;
                     acc.p2pTotalQuantity += qty;
-                    acc.p2pTotalValue += absAmount;
+                    acc.p2pTotalValue = acc.p2pTotalValue.add(BigInteger.valueOf(absAmount));
                     acc.unitPrices.add(unitPrice);
                     acc.minUnitPrice = Math.min(acc.minUnitPrice, unitPrice);
                     acc.maxUnitPrice = Math.max(acc.maxUnitPrice, unitPrice);
@@ -81,7 +85,7 @@ public final class MarketHistoryAggregator {
                 }
                 case SHOP_BUY -> {
                     acc.shopBuyQuantity += qty;
-                    acc.shopBuyValue += absAmount;
+                    acc.shopBuyValue = acc.shopBuyValue.add(BigInteger.valueOf(absAmount));
                     acc.addRecent(new AnonymizedTrade(
                             ts,
                             "SHOP_BUY",
@@ -95,7 +99,7 @@ public final class MarketHistoryAggregator {
                 }
                 case SHOP_SELL -> {
                     acc.shopSellQuantity += qty;
-                    acc.shopSellValue += absAmount;
+                    acc.shopSellValue = acc.shopSellValue.add(BigInteger.valueOf(absAmount));
                     acc.addRecent(new AnonymizedTrade(
                             ts,
                             "SHOP_SELL",
@@ -119,8 +123,16 @@ public final class MarketHistoryAggregator {
 
     @Nullable
     static TradeKind classify(String source, BalanceMutationType type, @Nullable UUID counterparty) {
+        if (source.equals(EconomySources.ORDER_FULFILLMENT.asString())) {
+            if (counterparty != null && QuestManager.BOT_UUID.equals(counterparty)) {
+                return null;
+            }
+            if (type == BalanceMutationType.PAYMENT_RECEIVED) return TradeKind.P2P;
+            // Fully escrowed player orders credit via ADD with the requester as counterparty.
+            if (type == BalanceMutationType.ADD && counterparty != null) return TradeKind.P2P;
+            return null;
+        }
         if (source.equals(EconomySources.AUCTION_PURCHASE.asString())
-                || source.equals(EconomySources.ORDER_FULFILLMENT.asString())
                 || source.equals(EconomySources.CONTRACT_PAYOUT.asString())
                 || source.startsWith("shopguard:")) {
             // Count the seller-side receipt row once to avoid double-counting buyer + seller rows.
@@ -145,11 +157,9 @@ public final class MarketHistoryAggregator {
 
     @Nullable
     private static String resolveMarketKey(TransactionEntry entry) {
+        // Require explicit catalog marketKey so unresolved custom items never pollute vanilla markets.
         if (entry.marketKey() != null && !entry.marketKey().isBlank()) {
             return entry.marketKey().trim();
-        }
-        if (entry.item() != null && !entry.item().isBlank()) {
-            return entry.item().trim();
         }
         return null;
     }
@@ -230,7 +240,7 @@ public final class MarketHistoryAggregator {
         final String marketKey;
         int p2pTradeCount;
         long p2pTotalQuantity;
-        long p2pTotalValue;
+        BigInteger p2pTotalValue = BigInteger.ZERO;
         final List<Double> unitPrices = new ArrayList<>();
         double minUnitPrice = Double.MAX_VALUE;
         double maxUnitPrice = 0.0;
@@ -239,9 +249,9 @@ public final class MarketHistoryAggregator {
         final Set<UUID> sellers = new HashSet<>();
         final Set<UUID> traders = new HashSet<>();
         long shopBuyQuantity;
-        long shopBuyValue;
+        BigInteger shopBuyValue = BigInteger.ZERO;
         long shopSellQuantity;
-        long shopSellValue;
+        BigInteger shopSellValue = BigInteger.ZERO;
         final List<AnonymizedTrade> recent = new ArrayList<>();
 
         ItemAccumulator(String marketKey) {
@@ -255,7 +265,9 @@ public final class MarketHistoryAggregator {
         }
 
         ItemMarketStats toStats() {
-            double vwap = p2pTotalQuantity > 0 ? (double) p2pTotalValue / p2pTotalQuantity : 0.0;
+            double vwap = p2pTotalQuantity > 0
+                    ? new BigDecimal(p2pTotalValue).divide(BigDecimal.valueOf(p2pTotalQuantity), MathContext.DECIMAL128).doubleValue()
+                    : 0.0;
             double median = computeMedian(unitPrices);
             double min = p2pTradeCount > 0 ? minUnitPrice : 0.0;
             double max = p2pTradeCount > 0 ? maxUnitPrice : 0.0;

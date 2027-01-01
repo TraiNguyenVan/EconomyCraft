@@ -186,7 +186,7 @@ public final class AuctionTrade {
 
     private static @Nullable String marketKeyOf(EconomyManager eco, ItemStack stack) {
         com.reazip.economycraft.PriceRegistry.PriceEntry entry = eco.getPrices().resolve(stack);
-        return entry == null || entry.customItem() != null ? null : entry.key();
+        return entry == null ? null : entry.key();
     }
 
     /**

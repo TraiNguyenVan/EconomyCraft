@@ -35,7 +35,13 @@ class MarketHistoryAggregatorTest {
                 new TransactionEntry(t3, BalanceMutationType.REMOVE, buyer1, "Buyer1", null, null,
                         -500, 500, 0, EconomySources.SHOP_PURCHASE.asString(), "5x Diamond", "minecraft:diamond", 5, "minecraft:diamond"),
                 new TransactionEntry(t3, BalanceMutationType.ADD, buyer2, "Buyer2", null, null,
-                        150, 0, 150, EconomySources.SHOP_SALE.asString(), "3x Diamond", "minecraft:diamond", 0, null)
+                        150, 0, 150, EconomySources.SHOP_SALE.asString(), "3x Diamond", "minecraft:diamond", 0, "minecraft:diamond"),
+                // Single-item shop sale with explicit quantity
+                new TransactionEntry(t3, BalanceMutationType.ADD, buyer2, "Buyer2", null, null,
+                        50, 150, 200, EconomySources.SHOP_SALE.asString(), "Diamond", "minecraft:diamond", 1, "minecraft:diamond"),
+                // Custom item without marketKey must NOT pollute vanilla minecraft:diamond
+                new TransactionEntry(t3, BalanceMutationType.PAYMENT_RECEIVED, seller, "Seller", buyer1, "Buyer1",
+                        99999, 0, 99999, EconomySources.AUCTION_PURCHASE.asString(), "1x Special Diamond", "minecraft:diamond", 1, null)
         );
 
         var snapshot = MarketHistoryAggregator.aggregate(entries, 5_000L);
@@ -54,12 +60,44 @@ class MarketHistoryAggregatorTest {
         // Unit prices: 100 and 150 -> median 125
         assertEquals(125.0, diamond.medianUnitPrice(), 1e-4);
         assertEquals(5L, diamond.shopBuyQuantity());
-        assertEquals(3L, diamond.shopSellQuantity());
+        assertEquals(4L, diamond.shopSellQuantity());
 
         // Trader names must never appear in anonymized recent trades
         for (var trade : diamond.recentTrades()) {
             assertFalse(trade.actor().contains("Seller"));
             assertFalse(trade.counterparty().contains("Buyer"));
         }
+    }
+
+    @Test
+    void countsPlayerOrderEscrowAndIgnoresBotOrders() {
+        UUID seller = UUID.randomUUID();
+        UUID buyer = UUID.randomUUID();
+        UUID bot = com.reazip.economycraft.quests.QuestManager.BOT_UUID;
+        Instant t1 = Instant.ofEpochMilli(10_000L);
+        List<TransactionEntry> entries = List.of(
+                new TransactionEntry(t1, BalanceMutationType.ADD, seller, "Seller", buyer, "Buyer",
+                        500, 0, 500, EconomySources.ORDER_FULFILLMENT.asString(), "5x Diamond", "minecraft:diamond", 5, "minecraft:diamond"),
+                new TransactionEntry(t1, BalanceMutationType.ADD, seller, "Seller", bot, "Quest",
+                        900, 0, 900, EconomySources.ORDER_FULFILLMENT.asString(), "5x Diamond", "minecraft:diamond", 5, "minecraft:diamond")
+        );
+        var snapshot = MarketHistoryAggregator.aggregate(entries, 5_000L);
+        assertEquals(1, snapshot.totalP2pTrades());
+        assertEquals(100.0, snapshot.items().get("minecraft:diamond").vwap(), 1e-4);
+    }
+
+    @Test
+    void accumulatesLargeTradeValuesWithoutLongOverflow() {
+        UUID seller = UUID.randomUUID();
+        UUID buyer = UUID.randomUUID();
+        Instant t1 = Instant.ofEpochMilli(10_000L);
+        long big = 1_000_000_000_000_000_000L;
+        List<TransactionEntry> entries = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            entries.add(new TransactionEntry(t1, BalanceMutationType.PAYMENT_RECEIVED, seller, "S", buyer, "B",
+                    big, 0, big, EconomySources.AUCTION_PURCHASE.asString(), "1x Diamond", "minecraft:diamond", 1, "minecraft:diamond"));
+        }
+        var snapshot = MarketHistoryAggregator.aggregate(entries, 5_000L);
+        assertEquals((double) big, snapshot.items().get("minecraft:diamond").vwap(), 1e6);
     }
 }

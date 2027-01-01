@@ -6,6 +6,8 @@ import com.reazip.economycraft.aipricing.AiPriceStore.AuditOutcome;
 import com.reazip.economycraft.aipricing.MarketHistoryAggregator.ItemMarketStats;
 import org.jetbrains.annotations.Nullable;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -55,15 +57,30 @@ public final class AiPriceGuardrails {
         long currentBuy = existing != null && existing.buyPrice() != null ? existing.buyPrice() : baseBuy;
         long currentSell = existing != null && existing.sellPrice() != null ? existing.sellPrice() : baseSell;
 
+        Bounds buyBounds = null;
+        if (baseBuy > 0) {
+            buyBounds = computeBounds("buy", currentBuy, baseBuy, config);
+            if (buyBounds.error() != null) {
+                return Evaluation.rejected(buyBounds.error());
+            }
+        }
+        Bounds sellBounds = null;
+        if (baseSell > 0) {
+            sellBounds = computeBounds("sell", currentSell, baseSell, config);
+            if (sellBounds.error() != null) {
+                return Evaluation.rejected(sellBounds.error());
+            }
+        }
+
         List<String> notes = new ArrayList<>();
         boolean clamped = false;
 
         Long targetBuy = currentBuy > 0 ? currentBuy : null;
         if (proposal.newBuy() != null) {
-            if (baseBuy <= 0) {
+            if (buyBounds == null) {
                 return Evaluation.rejected("Item is not buyable in /shop (base buy price is 0).");
             }
-            ClampResult r = clampPrice("buy", proposal.newBuy(), currentBuy, baseBuy, config);
+            ClampResult r = clampToBounds("buy", proposal.newBuy(), buyBounds);
             targetBuy = r.value();
             if (r.note() != null) {
                 clamped = true;
@@ -73,10 +90,10 @@ public final class AiPriceGuardrails {
 
         Long targetSell = currentSell > 0 ? currentSell : null;
         if (proposal.newSell() != null) {
-            if (baseSell <= 0) {
+            if (sellBounds == null) {
                 return Evaluation.rejected("Item is not sellable in /sell (base sell price is 0).");
             }
-            ClampResult r = clampPrice("sell", proposal.newSell(), currentSell, baseSell, config);
+            ClampResult r = clampToBounds("sell", proposal.newSell(), sellBounds);
             targetSell = r.value();
             if (r.note() != null) {
                 clamped = true;
@@ -84,18 +101,31 @@ public final class AiPriceGuardrails {
             }
         }
 
-        // Anti-arbitrage invariant: sell <= floor(buy * (1 - min_buy_sell_spread)) when both exist.
-        if (targetBuy != null && targetBuy > 0 && targetSell != null && targetSell > 0) {
-            long maxAllowedSell = (long) Math.floor(targetBuy * (1.0 - config.minBuySellSpread()));
+        // Joint anti-arbitrage and bounds invariant:
+        // sell <= floor(buy * (1 - min_buy_sell_spread)) while both stay within their valid bounds.
+        if (targetBuy != null && targetBuy > 0 && targetSell != null && targetSell > 0 && sellBounds != null && buyBounds != null) {
+            long maxAllowedSell = maxSellForBuy(targetBuy, config.minBuySellSpread());
             if (maxAllowedSell < 1L) {
                 return Evaluation.rejected("Buy price " + targetBuy + " is too low to keep sell >= 1 with spread "
                         + config.minBuySellSpread() + ".");
             }
             if (targetSell > maxAllowedSell) {
+                if (maxAllowedSell < sellBounds.minAllowed()) {
+                    return Evaluation.rejected("Proposed pair (buy=" + targetBuy + ", sell=" + targetSell
+                            + ") cannot satisfy spread " + Math.round(config.minBuySellSpread() * 100)
+                            + "% without lowering sell below its allowed minimum (" + sellBounds.minAllowed() + ").");
+                }
                 notes.add("sell clamped from " + targetSell + " to " + maxAllowedSell
                         + " to enforce spread " + Math.round(config.minBuySellSpread() * 100) + "%");
                 targetSell = maxAllowedSell;
                 clamped = true;
+            }
+            // Final joint check: both values must satisfy their base bounds and spread.
+            if (targetBuy < buyBounds.baseMin() || targetBuy > buyBounds.baseMax()
+                    || targetSell < sellBounds.baseMin() || targetSell > sellBounds.baseMax()
+                    || targetSell > maxSellForBuy(targetBuy, config.minBuySellSpread())) {
+                return Evaluation.rejected("Final pair (buy=" + targetBuy + ", sell=" + targetSell
+                        + ") violates base bounds or spread constraints.");
             }
         }
 
@@ -122,30 +152,58 @@ public final class AiPriceGuardrails {
         );
     }
 
-    private static ClampResult clampPrice(String label, long requested, long current, long base, AiPricingConfig config) {
-        long safeMinBase = Math.max(1L, (long) Math.floor(base * config.minMultiplierVsBase()));
-        long safeMaxBase = Math.min(EconomyManager.ABSOLUTE_MAX_BALANCE,
-                Math.max(safeMinBase, (long) Math.ceil(base * config.maxMultiplierVsBase())));
+    private static Bounds computeBounds(String label, long current, long base, AiPricingConfig config) {
+        BigDecimal bdBase = BigDecimal.valueOf(base);
+        BigDecimal bdCurrent = BigDecimal.valueOf(current);
+        BigDecimal bdMaxBalance = BigDecimal.valueOf(EconomyManager.ABSOLUTE_MAX_BALANCE);
+        BigDecimal bdStep = BigDecimal.valueOf(config.maxPercentChangePerRun());
 
-        long stepMin = Math.max(1L, (long) Math.floor(current * (1.0 - config.maxPercentChangePerRun())));
-        long stepMax = Math.min(EconomyManager.ABSOLUTE_MAX_BALANCE,
-                Math.max(stepMin, (long) Math.ceil(current * (1.0 + config.maxPercentChangePerRun()))));
+        // Round all lower bounds UP (CEILING) and upper bounds DOWN (FLOOR) so limits never widen outward.
+        long baseMin = Math.max(1L, ceilLong(bdBase.multiply(BigDecimal.valueOf(config.minMultiplierVsBase()))));
+        long baseMax = floorLong(bdBase.multiply(BigDecimal.valueOf(config.maxMultiplierVsBase())).min(bdMaxBalance));
+        long stepMin = Math.max(1L, ceilLong(bdCurrent.multiply(BigDecimal.ONE.subtract(bdStep))));
+        long stepMax = floorLong(bdCurrent.multiply(BigDecimal.ONE.add(bdStep)).min(bdMaxBalance));
 
-        long minAllowed = Math.max(safeMinBase, stepMin);
-        long maxAllowed = Math.min(safeMaxBase, stepMax);
+        long minAllowed = Math.max(baseMin, stepMin);
+        long maxAllowed = Math.min(baseMax, stepMax);
         if (minAllowed > maxAllowed) {
-            // Fall back to base bounds if step window drifted outside base bounds.
-            minAllowed = safeMinBase;
-            maxAllowed = safeMaxBase;
+            return new Bounds(baseMin, baseMax, minAllowed, maxAllowed,
+                    "Incompatible " + label + " bounds (current=" + current + ", base_bounds=" + baseMin + ".." + baseMax
+                            + ", step_bounds=" + stepMin + ".." + stepMax
+                            + "). Run /eco aiprice reset for this item to reconcile overrides.");
         }
+        return new Bounds(baseMin, baseMax, minAllowed, maxAllowed, null);
+    }
 
-        long clamped = Math.clamp(requested, minAllowed, maxAllowed);
+    private static ClampResult clampToBounds(String label, long requested, Bounds bounds) {
+        long clamped = Math.clamp(requested, bounds.minAllowed(), bounds.maxAllowed());
         if (clamped != requested) {
             return new ClampResult(clamped, label + " clamped " + requested + " -> " + clamped
-                    + " (bounds " + minAllowed + ".." + maxAllowed + ")");
+                    + " (bounds " + bounds.minAllowed() + ".." + bounds.maxAllowed() + ")");
         }
         return new ClampResult(clamped, null);
     }
+
+    private static long maxSellForBuy(long buy, double minBuySellSpread) {
+        BigDecimal factor = BigDecimal.ONE.subtract(BigDecimal.valueOf(minBuySellSpread));
+        return floorLong(BigDecimal.valueOf(buy).multiply(factor));
+    }
+
+    private static long ceilLong(BigDecimal value) {
+        BigDecimal rounded = value.setScale(0, RoundingMode.CEILING);
+        if (rounded.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) return Long.MAX_VALUE;
+        if (rounded.compareTo(BigDecimal.valueOf(Long.MIN_VALUE)) < 0) return Long.MIN_VALUE;
+        return rounded.longValueExact();
+    }
+
+    private static long floorLong(BigDecimal value) {
+        BigDecimal rounded = value.setScale(0, RoundingMode.FLOOR);
+        if (rounded.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) return Long.MAX_VALUE;
+        if (rounded.compareTo(BigDecimal.valueOf(Long.MIN_VALUE)) < 0) return Long.MIN_VALUE;
+        return rounded.longValueExact();
+    }
+
+    private record Bounds(long baseMin, long baseMax, long minAllowed, long maxAllowed, @Nullable String error) {}
 
     private record ClampResult(long value, @Nullable String note) {}
 

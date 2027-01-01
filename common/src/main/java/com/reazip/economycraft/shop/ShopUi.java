@@ -784,7 +784,7 @@ public final class ShopUi {
             String name = disp.isEmpty() ? entry.id().path() : disp.getHoverName().getString();
 
             var result = eco.addMoney(viewer.getUUID(), total, EconomySources.SHOP_SALE,
-                    EconomyCraft.describeItem(toSell, name), TransactionItems.keyOf(disp));
+                    EconomyCraft.describeItem(toSell, name), null, TransactionItems.keyOf(disp), toSell, entry.key());
             if (!result.successful()) {
                 EconomySounds.failure(viewer);
                 viewer.sendSystemMessage(Component.literal("Your balance is too high to receive this sale.")

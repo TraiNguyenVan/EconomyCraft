@@ -2051,6 +2051,11 @@ public final class EconomyCommands {
         if (!EconomyPermissions.hasAnyAdmin(source)) return 0;
         EconomyManager eco = EconomyCraft.getManager(source.getServer());
         ServerPlayer player = tryGetPlayer(source);
+        if (eco.getAiPricingService().isRunning()) {
+            reply(source, player, Component.literal("[EconomyCraft-AiPricing] Cannot reset while an AI pricing run is in progress. Wait for it to finish or run /eco aiprice stop, then retry.")
+                    .withStyle(ChatFormatting.YELLOW), false);
+            return 0;
+        }
         String trimmed = target == null ? "all" : target.trim();
         if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("all")) {
             int removed = eco.getAiPriceStore().resetAll();

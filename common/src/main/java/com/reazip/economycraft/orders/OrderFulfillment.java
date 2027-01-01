@@ -6,6 +6,7 @@ import com.reazip.economycraft.EconomyCraft;
 import com.reazip.economycraft.EconomyManager;
 import com.reazip.economycraft.EconomySources;
 import com.reazip.economycraft.PriceRegistry;
+import org.jetbrains.annotations.Nullable;
 import com.reazip.economycraft.SellService;
 import com.reazip.economycraft.negotiation.NegotiationEvents;
 import com.reazip.economycraft.negotiation.NegotiationStore;
@@ -501,8 +502,12 @@ public final class OrderFulfillment {
 
         PaymentOutcome outcome;
         try {
+            String itemId = com.reazip.economycraft.util.TransactionItems.keyOf(itemProto);
+            var priceEntry = eco.getPrices().resolve(itemProto);
+            String marketKey = priceEntry == null ? null : priceEntry.key();
             outcome = settleOrderPayment(eco, requester, fulfillerId, claim.payment(), claim.escrowUsed(), detail,
-                    botOrder, taxCoveredBounty, botTax, claim.order(), claim.exhausted());
+                    botOrder, taxCoveredBounty, botTax, claim.order(), claim.exhausted(),
+                    itemId, claim.given(), marketKey);
         } catch (RuntimeException e) {
             // The save threw before it committed, so the transaction rolled back: the balances go
             // back the way the engine found them, and the handoff plus every staged good and the
@@ -589,7 +594,8 @@ public final class OrderFulfillment {
     private static PaymentOutcome settleOrderPayment(EconomyManager eco, UUID requester, UUID fulfillerId, long payment,
                                                        long escrowUsed, String detail, boolean botOrder,
                                                        boolean taxCoveredBounty, long botTax,
-                                                       OrderRequest order, boolean exhausted) {
+                                                       OrderRequest order, boolean exhausted,
+                                                       @Nullable String itemId, int quantity, @Nullable String marketKey) {
         if (botOrder) {
             long payout = taxCoveredBounty ? payment : payment - botTax;
             if (taxCoveredBounty) {
@@ -618,7 +624,8 @@ public final class OrderFulfillment {
         long shortfall = payment - escrowUsed;
 
         if (shortfall > 0) {
-            var transfer = eco.transferMoney(requester, fulfillerId, shortfall, payout, EconomySources.ORDER_FULFILLMENT, detail);
+            var transfer = eco.transferMoney(requester, fulfillerId, shortfall, payout,
+                    EconomySources.ORDER_FULFILLMENT, detail, itemId, quantity, marketKey);
             if (!transfer.successful()) {
                 Status status = transfer.status() == com.reazip.economycraft.api.v1.BalanceMutationStatus.MAX_BALANCE_EXCEEDED
                         ? Status.FULFILLER_CANT_RECEIVE : Status.REQUESTER_CANT_PAY;
@@ -627,7 +634,8 @@ public final class OrderFulfillment {
             return new PaymentOutcome(true, true, payout, null);
         }
         if (payout > 0) {
-            var credit = eco.addMoney(fulfillerId, payout, EconomySources.ORDER_FULFILLMENT, detail);
+            var credit = eco.addMoney(fulfillerId, payout, EconomySources.ORDER_FULFILLMENT, detail,
+                    requester, itemId, quantity, marketKey);
             if (!credit.successful()) {
                 return new PaymentOutcome(false, false, 0, Status.FULFILLER_CANT_RECEIVE);
             }

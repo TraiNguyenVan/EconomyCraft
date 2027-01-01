@@ -23,6 +23,8 @@ import net.minecraft.server.MinecraftServer;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -47,6 +49,7 @@ public final class AiPricingService {
     private final Path logsDir;
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean abortRequested = new AtomicBoolean(false);
+    private final AtomicBoolean retired = new AtomicBoolean(false);
     private volatile long lastScheduledCheckMs = 0L;
     private volatile long lastProcessedP2pMs = 0L;
 
@@ -71,6 +74,12 @@ public final class AiPricingService {
         return wasRunning;
     }
 
+    /** Retires this service permanently when its owning manager detaches or reloads from disk. */
+    public void retire() {
+        retired.set(true);
+        abortRequested.set(true);
+    }
+
     public boolean isCircuitOpen() {
         return llmClient.isCircuitOpen();
     }
@@ -91,6 +100,13 @@ public final class AiPricingService {
 
     public boolean runNow(MinecraftServer server, EconomyManager eco, boolean force,
                           @Nullable Consumer<RunOutcome> onComplete) {
+        if (retired.get()) {
+            if (onComplete != null) {
+                onComplete.accept(new RunOutcome(-1L, RunStatus.SKIPPED, false, 0, 0, 0, 0,
+                        "AI pricing service is shutting down."));
+            }
+            return false;
+        }
         if (!running.compareAndSet(false, true)) {
             if (onComplete != null) {
                 onComplete.accept(new RunOutcome(-1L, RunStatus.SKIPPED, false, 0, 0, 0, 0,
@@ -315,8 +331,14 @@ public final class AiPricingService {
 
     private String handleProposePriceChange(LoopContext ctx, JsonObject args) {
         String key = getString(args, "market_key", "").trim();
-        Long newBuy = getNullableLong(args, "new_buy");
-        Long newSell = getNullableLong(args, "new_sell");
+        Long newBuy;
+        Long newSell;
+        try {
+            newBuy = getExactNullableLong(args, "new_buy");
+            newSell = getExactNullableLong(args, "new_sell");
+        } catch (IllegalArgumentException ex) {
+            return errorJson(ex.getMessage());
+        }
         String reason = getString(args, "reason", "");
 
         BaseItemInfo info = ctx.catalog.get(key);
@@ -379,11 +401,18 @@ public final class AiPricingService {
     ) {
         server.execute(() -> {
             try {
+                if (retired.get()) {
+                    LOGGER.info("[EconomyCraft-AiPricing] Discarding completion from retired pricing service.");
+                    return;
+                }
                 long finishedAt = System.currentTimeMillis();
                 List<AiPriceOverride> toCommit = (!dryRun && status == RunStatus.SUCCESS) ? updates : List.of();
+                List<AuditEntry> persistedAudits = (toCommit.isEmpty() && !dryRun)
+                        ? downgradeUncommittedAudits(audits, status)
+                        : audits;
                 RunRecord record = new RunRecord(startedAt, finishedAt, dryRun, status, stepsUsed,
                         inputTokens, outputTokens, summary, error);
-                long runId = store.recordRunAndApply(record, audits, toCommit);
+                long runId = store.recordRunAndApply(record, persistedAudits, toCommit);
                 if (status == RunStatus.SUCCESS && latestP2pMs > lastProcessedP2pMs) {
                     lastProcessedP2pMs = latestP2pMs;
                 }
@@ -392,14 +421,14 @@ public final class AiPricingService {
                             runId, status, inputTokens, outputTokens, error);
                 } else {
                     LOGGER.info("[EconomyCraft-AiPricing] Run #{} finished ({}, dry_run={}, steps={}, tokens={}/{}, proposals={}, applied={}): {}",
-                            runId, status, dryRun, stepsUsed, inputTokens, outputTokens, audits.size(), toCommit.size(), summary);
+                            runId, status, dryRun, stepsUsed, inputTokens, outputTokens, persistedAudits.size(), toCommit.size(), summary);
                 }
                 if (onComplete != null) {
                     String msg = status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN
                             ? (error != null ? error : status.name())
                             : (summary != null ? summary : status.name());
                     onComplete.accept(new RunOutcome(runId, status, dryRun, stepsUsed,
-                            inputTokens, outputTokens, updates.size(), msg));
+                            inputTokens, outputTokens, toCommit.size(), msg));
                 }
             } catch (IllegalStateException e) {
                 LOGGER.warn("[EconomyCraft-AiPricing] Skipping final record write (database closed during shutdown?): {}",
@@ -408,6 +437,24 @@ public final class AiPricingService {
                 running.set(false);
             }
         });
+    }
+
+    private static List<AuditEntry> downgradeUncommittedAudits(List<AuditEntry> audits, RunStatus status) {
+        if (audits.isEmpty()) return audits;
+        String suffix = "run ended with " + status.name() + "; update not applied";
+        List<AuditEntry> out = new ArrayList<>(audits.size());
+        for (AuditEntry entry : audits) {
+            if (entry.outcome() == AuditOutcome.APPLIED || entry.outcome() == AuditOutcome.CLAMPED_AND_APPLIED) {
+                String note = entry.guardrailNote() == null || entry.guardrailNote().isBlank()
+                        ? suffix
+                        : entry.guardrailNote() + "; " + suffix;
+                out.add(new AuditEntry(entry.marketKey(), entry.oldBuy(), entry.newBuy(),
+                        entry.oldSell(), entry.newSell(), AuditOutcome.NOT_APPLIED, entry.reason(), note));
+            } else {
+                out.add(entry);
+            }
+        }
+        return out;
     }
 
     private static String buildInitialUserPrompt(AiPricingConfig config, MarketSnapshot market) {
@@ -504,17 +551,23 @@ public final class AiPricingService {
     }
 
     @Nullable
-    private static Long getNullableLong(JsonObject obj, String key) {
+    static Long getExactNullableLong(JsonObject obj, String key) {
         if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return null;
+        JsonElement el = obj.get(key);
+        if (!el.isJsonPrimitive() || !el.getAsJsonPrimitive().isNumber()) {
+            throw new IllegalArgumentException(key + " must be an exact integer.");
+        }
         try {
-            return Math.round(obj.get(key).getAsDouble());
-        } catch (RuntimeException e) {
-            return null;
+            BigDecimal bd = new BigDecimal(el.getAsString());
+            return bd.longValueExact();
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new IllegalArgumentException(key + " must be an exact integer within 64-bit range.");
         }
     }
 
-    private static double round2(double value) {
-        return Math.round(value * 100.0) / 100.0;
+    static double round2(double value) {
+        if (!Double.isFinite(value)) return 0.0;
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).doubleValue();
     }
 
     private record BaseItemInfo(String key, long baseBuy, long baseSell, boolean dynamicEnabled, boolean dynamicActive, long effectiveBuy) {}

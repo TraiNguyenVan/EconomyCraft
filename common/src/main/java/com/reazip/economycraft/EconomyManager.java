@@ -291,7 +291,7 @@ public class EconomyManager {
 
     /** Releases the database connection. Called on server stop and on reload-from-disk. */
     public void closeDatabase() {
-        aiPricingService.requestAbort();
+        aiPricingService.retire();
         try {
             save();
         } catch (RuntimeException e) {
@@ -525,6 +525,13 @@ public class EconomyManager {
                                           @Nullable String detail, @Nullable String item) {
         requireServerThread();
         return balanceMutations.add(player, amount, source, detail, item);
+    }
+
+    public BalanceMutationResult addMoney(UUID player, long amount, @Nullable MutationSource source,
+                                          @Nullable String detail, @Nullable UUID counterparty,
+                                          @Nullable String item, int quantity, @Nullable String marketKey) {
+        requireServerThread();
+        return balanceMutations.add(player, amount, source, detail, counterparty, item, quantity, marketKey);
     }
 
     public BalanceMutationResult setMoney(UUID player, long amount, @Nullable MutationSource source) {

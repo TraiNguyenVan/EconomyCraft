@@ -89,6 +89,7 @@ public final class AiPriceStore {
         APPLIED,
         DRY_RUN,
         CLAMPED_AND_APPLIED,
+        NOT_APPLIED,
         REJECTED
     }
 

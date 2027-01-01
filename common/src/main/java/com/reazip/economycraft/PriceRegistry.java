@@ -357,9 +357,15 @@ public final class PriceRegistry {
         if (p.customItem() != null) return baseSell;
         long total;
         try {
-            total = stack.is(Items.ENCHANTED_BOOK)
-                    ? Math.max(baseSell, enchantmentSellValue(storedEnchantments(stack)))
-                    : Math.addExact(baseSell, enchantmentSellValue(stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)));
+            if (stack.is(Items.ENCHANTED_BOOK)) {
+                ItemEnchantments stored = storedEnchantments(stack);
+                // Honor lower sell overrides for single-enchantment catalog books; keep summing multi-enchantment books.
+                total = (baseSellOverride != null && stored.size() <= 1)
+                        ? baseSell
+                        : Math.max(baseSell, enchantmentSellValue(stored));
+            } else {
+                total = Math.addExact(baseSell, enchantmentSellValue(stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)));
+            }
         } catch (ArithmeticException ex) {
             return null;
         }
