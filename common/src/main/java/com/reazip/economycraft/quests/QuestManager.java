@@ -385,7 +385,7 @@ public class QuestManager {
     /** The current market-derived unit, or the existing shop formula when logs are unavailable. */
     public long marketUnit(EconomyManager eco, PriceRegistry.PriceEntry entry, long now) {
         var quests = EconomyConfig.get().quests;
-        long fallback = QuestLogic.questUnit(eco.getEffectiveBuyPrice(entry), entry.unitSell(),
+        long fallback = QuestLogic.questUnit(eco.getEffectiveBuyPrice(entry), eco.getEffectiveBaseSellPrice(entry),
                 quests.priceFactor, quests.sellFallbackMultiplier);
         long market = !EconomyConfig.get().transactionLog.enabled ? fallback
                 : QuestLogic.marketUnit(marketSales(entry.key(), now, quests.marketLookbackDays), now,

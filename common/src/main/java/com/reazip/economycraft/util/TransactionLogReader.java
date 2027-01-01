@@ -33,6 +33,36 @@ public final class TransactionLogReader {
         return CompletableFuture.supplyAsync(() -> readAuctionSales(dir, cutoffMillis), EXECUTOR);
     }
 
+    public static CompletableFuture<List<TransactionEntry>> readSinceAsync(Path dir, long cutoffMillis, int maxEntries) {
+        return CompletableFuture.supplyAsync(() -> readSince(dir, cutoffMillis, maxEntries), EXECUTOR);
+    }
+
+    public static List<TransactionEntry> readSince(Path dir, long cutoffMillis, int maxEntries) {
+        int cap = Math.max(1, maxEntries);
+        List<TransactionEntry> entries = new ArrayList<>();
+        for (Path file : sortedLogFilesNewestFirst(dir)) {
+            List<String> lines;
+            try {
+                lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                LOGGER.warn("[EconomyCraft] Failed to read transaction log {}", file, e);
+                continue;
+            }
+            for (int i = lines.size() - 1; i >= 0; i--) {
+                TransactionEntry entry = parseLine(lines.get(i));
+                if (entry == null) continue;
+                if (entry.time().toEpochMilli() < cutoffMillis) {
+                    return entries;
+                }
+                entries.add(entry);
+                if (entries.size() >= cap) {
+                    return entries;
+                }
+            }
+        }
+        return entries;
+    }
+
     private static List<TransactionEntry> readAuctionSales(Path dir, long cutoffMillis) {
         List<TransactionEntry> sales = new ArrayList<>();
         for (Path file : sortedLogFilesNewestFirst(dir)) {

@@ -192,6 +192,8 @@ public class EconomyConfig {
     public QuestsSection quests = new QuestsSection();
     @SerializedName("gemini_gossip")
     public GossipConfig geminiGossip = GossipConfig.createDefault();
+    @SerializedName("ai_pricing")
+    public com.reazip.economycraft.aipricing.AiPricingConfig aiPricing = com.reazip.economycraft.aipricing.AiPricingConfig.createDefault();
     @SerializedName("motd")
     public com.reazip.economycraft.config.MotdSection motd = new com.reazip.economycraft.config.MotdSection();
     @SerializedName("ping")
@@ -327,6 +329,7 @@ public class EconomyConfig {
             parsed.professions = requireSection("professions", parsed.professions, ProfessionsSection::new);
             parsed.quests = requireSection("quests", parsed.quests, QuestsSection::new);
             parsed.geminiGossip = requireSection("gemini_gossip", parsed.geminiGossip, GossipConfig::createDefault);
+            parsed.aiPricing = requireSection("ai_pricing", parsed.aiPricing, com.reazip.economycraft.aipricing.AiPricingConfig::createDefault);
             parsed.motd = requireSection("motd", parsed.motd, com.reazip.economycraft.config.MotdSection::new);
             parsed.ping = requireSection("ping", parsed.ping, PingSection::new);
             parsed.factions.clamp();
@@ -339,6 +342,7 @@ public class EconomyConfig {
                 parsed.transactionLog.retentionDays = parsed.quests.marketLookbackDays;
             }
             parsed.geminiGossip = parsed.geminiGossip.clamped();
+            parsed.aiPricing = parsed.aiPricing.clamped();
             parsed.motd.clamp();
             parsed.ping.clamp();
             INSTANCE = parsed;

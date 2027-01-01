@@ -21,21 +21,31 @@ public final class SellService {
 
     @Nullable
     public static Long sellableUnitSell(PriceRegistry prices, ItemStack stack) {
-        return sellableUnitSell(prices, stack, true);
+        return sellableUnitSell(null, prices, stack, true);
+    }
+
+    @Nullable
+    public static Long sellableUnitSell(EconomyManager eco, ItemStack stack) {
+        return sellableUnitSell(eco, eco.getPrices(), stack, true);
     }
 
     @Nullable
     public static Long sellableUnitSellIgnoringContents(PriceRegistry prices, ItemStack stack) {
-        return sellableUnitSell(prices, stack, false);
+        return sellableUnitSell(null, prices, stack, false);
     }
 
     @Nullable
-    private static Long sellableUnitSell(PriceRegistry prices, ItemStack stack, boolean checkContents) {
+    public static Long sellableUnitSellIgnoringContents(EconomyManager eco, ItemStack stack) {
+        return sellableUnitSell(eco, eco.getPrices(), stack, false);
+    }
+
+    @Nullable
+    private static Long sellableUnitSell(@Nullable EconomyManager eco, PriceRegistry prices, ItemStack stack, boolean checkContents) {
         if (stack == null || stack.isEmpty()) return null;
         PriceEntry entry = prices.resolve(stack);
         if (entry == null) return null;
         if (entry.customItem() == null && checkContents && prices.isSellBlockedByContents(stack)) return null;
-        return prices.getUnitSell(stack, entry);
+        return eco != null ? eco.getEffectiveSellPrice(stack, entry) : prices.getUnitSell(stack, entry);
     }
 
     public static boolean isShulkerBox(ItemStack stack) {

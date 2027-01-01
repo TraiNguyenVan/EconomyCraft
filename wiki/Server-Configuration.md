@@ -314,6 +314,37 @@ before enabling it. Player names are anonymized according to the configured opti
 | `gemini_gossip.private_chat_chance` | `0.5` | Chance that a villager says something when you open its trade interface. The line is sent **only to you**. Clamped to 0.0-1.0. |
 | `gemini_gossip.temperature` | `0.85` | Sampling temperature. Clamped to 0.0-2.0. |
 
+### `ai_pricing`
+
+Optional multi-turn tool-calling agentic pricing loop that reads anonymized item-bearing P2P transaction history
+alongside `/shop` and `/sell` volume, then writes price overrides to SQLite (`economycraft.db`) without
+modifying `prices.json`. Effective `/shop` buy prices continue to apply `dynamic_prices` on top of the AI buy
+override, and `/sell`, `/worth`, and quest prices read the effective overrides as well.
+
+When `ai_pricing.base_url`, `ai_pricing.api_key`, or `ai_pricing.model` are blank, they inherit from
+`gemini_gossip` (and fall back to `OPENAI_API_KEY` / `GEMINI_API_KEY`).
+
+| Key | Default | Description |
+|---|---|---|
+| `ai_pricing.enabled` | `false` | Master switch for scheduled AI pricing runs. |
+| `ai_pricing.dry_run` | `true` | Log and record proposed changes in the audit table without modifying live prices. |
+| `ai_pricing.interval_minutes` | `60` | Minimum interval between scheduled runs (skipped if no new P2P trades occurred). Clamped to 5-1440. |
+| `ai_pricing.lookback_hours` | `24` | Transaction-log lookback window analyzed per run. Clamped to 1-168. |
+| `ai_pricing.max_steps` | `8` | Maximum tool-calling turns per run. Clamped to 1-20. |
+| `ai_pricing.max_changes_per_run` | `15` | Maximum accepted item changes per run. Clamped to 1-100. |
+| `ai_pricing.max_percent_change_per_run` | `0.15` | Maximum relative move per item per run. Clamped to 0.01-0.50. |
+| `ai_pricing.min_multiplier_vs_base` | `0.5` | Lower bound relative to the `prices.json` base price. Clamped to 0.10-1.00. |
+| `ai_pricing.max_multiplier_vs_base` | `3.0` | Upper bound relative to the `prices.json` base price. Clamped to 1.00-20.00. |
+| `ai_pricing.min_unique_traders` | `2` | Minimum distinct traders required for an item (anti-wash-trading guard). Clamped to 1-50. |
+| `ai_pricing.min_trade_count` | `3` | Minimum P2P trades required for an item in the lookback window. Clamped to 1-100. |
+| `ai_pricing.min_buy_sell_spread` | `0.1` | Enforces `sell <= floor(buy * (1 - spread))` when both buy and sell exist. Clamped to 0.0-0.90. |
+| `ai_pricing.item_cooldown_minutes` | `60` | Minimum wait between updates to the same item. Clamped to 0-1440. |
+| `ai_pricing.base_url` | `""` | Optional endpoint override (blank inherits from `gemini_gossip.base_url`). |
+| `ai_pricing.api_key` | `""` | Optional API key override (blank inherits from `gemini_gossip.api_key`). |
+| `ai_pricing.model` | `""` | Optional model override (blank inherits from `gemini_gossip.model`). |
+| `ai_pricing.temperature` | `0.2` | Sampling temperature for pricing analysis. Clamped to 0.0-1.5. |
+| `ai_pricing.system_instruction` | Built-in market analyst prompt. | Optional system prompt override. |
+
 
 #### Shipped dialogue prompt
 

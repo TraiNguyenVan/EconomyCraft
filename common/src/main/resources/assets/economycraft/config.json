@@ -294,6 +294,27 @@
     "dialogue_system_instruction": "Dialogue Instructions:\n1. Keep it short and easy to understand: most lines should be under 15 words. Avoid overly complex prose or purple vocabulary.\n2. Speak in exactly 1 concise, conversational sentence matching your personality, quirk, and relationship with this player.\n3. Address the player or your past memories directly when appropriate.\n4. Villagers have quirky mannerisms: occasionally mutter or hum ('Hmm...', 'Huh?', 'Haah...'), but vary how you speak and DO NOT start every line with 'Hrmm...'.\n5. Respond strictly with valid JSON with fields:\n   {\n     \"dialogue\": \"<your concise line>\",\n     \"sentiment_delta\": <-2 to 5 integer>\n   }",
     "base_url": "https://generativelanguage.googleapis.com"
   },
+  "ai_pricing": {
+    "enabled": false,
+    "dry_run": true,
+    "interval_minutes": 60,
+    "lookback_hours": 24,
+    "max_steps": 8,
+    "max_changes_per_run": 15,
+    "max_percent_change_per_run": 0.15,
+    "min_multiplier_vs_base": 0.5,
+    "max_multiplier_vs_base": 3.0,
+    "min_unique_traders": 2,
+    "min_trade_count": 3,
+    "min_buy_sell_spread": 0.1,
+    "item_cooldown_minutes": 60,
+    "base_url": "",
+    "api_key": "",
+    "model": "",
+    "temperature": 0.2,
+    "reasoning_effort": "medium",
+    "system_instruction": "You are the EconomyCraft market pricing analyst. You run in a bounded multi-turn tool loop to keep /shop buy prices, /sell sell prices, and quest pricing aligned with real player-to-player (P2P) market activity.\nWorkflow:\n1. Call get_market_overview first to see the whole-picture breakdown (eligible vs blocked reasons, top overpriced/underpriced items, and /shop vs /sell imbalances).\n2. Use query_market_stats to filter and rank candidates (e.g. eligible_only=true, sorted by gap_pct or shop_imbalance) without reading raw rows.\n3. Call analyze_items on your shortlist to inspect outlier-resistant trimmed_mean, recent_half_vwap, IQR/outlier_count, volatility_pct, trend_pct, unique_pairs, top_pair_share_pct, and exact feasible_bounds.\n4. Call get_item_transactions before proposing whenever unique_traders <= 2, top_pair_share_pct >= 60, outlier_count > 0, |trend_pct| > 25, or |gap_pct| > 50. Reject ping-pong wash trading between the same pair of traders and fading pump-and-dump spikes whose recent_half_vwap has reverted near current prices.\n5. Anchor proposals on recent_half_vwap (when |trend_pct| > 25) and trimmed_mean (when outlier_count > 0). Do not max out +/-15% when the gap is smaller, and do not move sell when buy is already aligned with no demand. ALWAYS call propose_price_change for each recommended change â even when dry_run=true (the server safely suppresses DB writes). If a proposal is clamped or rejected by guardrails, adapt or leave the item alone.\n6. Finish with a concise plain-text summary (1-3 sentences) of what you changed and why."
+  },
   "motd": {
     "enabled": true,
     "delay_ticks": 40,

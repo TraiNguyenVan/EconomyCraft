@@ -6,6 +6,7 @@ import com.reazip.economycraft.api.v1.BalanceMutationStatus;
 import com.reazip.economycraft.api.v1.BalanceMutationType;
 import com.reazip.economycraft.api.v1.MutationSource;
 import com.reazip.economycraft.api.v1.PaymentResult;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.Map;
 import java.util.LinkedHashMap;
@@ -61,6 +62,11 @@ final class BalanceMutationEngine {
     }
 
     BalanceMutationResult add(UUID playerId, long amount, MutationSource source, String detail, String item) {
+        return add(playerId, amount, source, detail, null, item, 0, null);
+    }
+
+    BalanceMutationResult add(UUID playerId, long amount, MutationSource source, String detail,
+                              @Nullable UUID counterparty, @Nullable String item, int quantity, @Nullable String marketKey) {
         Objects.requireNonNull(playerId, "playerId");
         BalanceState state = state(playerId);
         if (amount <= 0) return result(BalanceMutationStatus.INVALID_AMOUNT, BalanceMutationType.ADD,
@@ -69,7 +75,8 @@ final class BalanceMutationEngine {
             return result(BalanceMutationStatus.MAX_BALANCE_EXCEEDED, BalanceMutationType.ADD,
                     playerId, amount, state.balance(), state.balance(), source);
         }
-        return commitSingle(state, amount, state.balance() + amount, BalanceMutationType.ADD, source, detail, item);
+        return commitSingle(state, amount, state.balance() + amount, BalanceMutationType.ADD,
+                source, detail, counterparty, item, quantity, marketKey);
     }
 
     BalanceMutationResult remove(UUID playerId, long amount, MutationSource source, String detail, String item) {
@@ -287,6 +294,21 @@ final class BalanceMutationEngine {
             String detail,
             String item
     ) {
+        return commitSingle(state, requestedAmount, newBalance, type, source, detail, null, item, 0, null);
+    }
+
+    private BalanceMutationResult commitSingle(
+            BalanceState state,
+            long requestedAmount,
+            long newBalance,
+            BalanceMutationType type,
+            MutationSource source,
+            String detail,
+            @Nullable UUID counterparty,
+            @Nullable String item,
+            int quantity,
+            @Nullable String marketKey
+    ) {
         balances.put(state.playerId(), newBalance);
         try {
             onMutationCommitted.run();
@@ -304,7 +326,8 @@ final class BalanceMutationEngine {
         BalanceMutationResult result = new BalanceMutationResult(BalanceMutationStatus.SUCCESS, type,
                 state.playerId(), requestedAmount, state.balance(), newBalance, optionalSource);
         afterCommit.accept(() -> events.emit(new BalanceChangeEvent(state.playerId(), state.balance(), newBalance, type,
-                Optional.empty(), optionalSource, Optional.ofNullable(detail)), item));
+                Optional.ofNullable(counterparty), optionalSource, Optional.ofNullable(detail)),
+                item, quantity, marketKey));
         return result;
     }
 
