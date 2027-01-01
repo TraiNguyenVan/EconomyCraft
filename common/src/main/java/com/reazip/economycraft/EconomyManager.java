@@ -291,6 +291,7 @@ public class EconomyManager {
 
     /** Releases the database connection. Called on server stop and on reload-from-disk. */
     public void closeDatabase() {
+        aiPricingService.requestAbort();
         try {
             save();
         } catch (RuntimeException e) {

@@ -1925,6 +1925,7 @@ public final class EconomyCommands {
     private static LiteralArgumentBuilder<CommandSourceStack> buildAiPrice() {
         LiteralArgumentBuilder<CommandSourceStack> root = literal("aiprice");
         root.then(literal("run").executes(ctx -> runAiPrice(ctx.getSource())));
+        root.then(literal("stop").executes(ctx -> stopAiPrice(ctx.getSource())));
         root.then(literal("status").executes(ctx -> showAiPriceStatus(ctx.getSource())));
         root.then(literal("history")
                 .executes(ctx -> showAiPriceHistory(ctx.getSource(), 5))
@@ -1944,12 +1945,14 @@ public final class EconomyCommands {
         boolean started = eco.getAiPricingService().runNow(source.getServer(), eco, true, outcome -> {
             ChatFormatting color = switch (outcome.status()) {
                 case SUCCESS -> ChatFormatting.GREEN;
-                case SKIPPED -> ChatFormatting.YELLOW;
+                case SKIPPED, ABORTED -> ChatFormatting.YELLOW;
                 case ERROR, CIRCUIT_OPEN -> ChatFormatting.RED;
             };
             String prefix = "[EconomyCraft-AiPricing] Run #" + outcome.runId() + " " + outcome.status()
                     + (outcome.dryRun() ? " (dry-run)" : "")
-                    + " [steps=" + outcome.stepsUsed() + ", changes=" + outcome.proposedChanges() + "]: ";
+                    + " [steps=" + outcome.stepsUsed()
+                    + ", tokens=" + outcome.inputTokens() + "/" + outcome.outputTokens()
+                    + ", changes=" + outcome.proposedChanges() + "]: ";
             reply(source, player, Component.literal(prefix + outcome.message()).withStyle(color), false);
         });
         if (started) {
@@ -1957,6 +1960,21 @@ public final class EconomyCommands {
                     .withStyle(ChatFormatting.YELLOW), false);
         }
         return started ? 1 : 0;
+    }
+
+    private static int stopAiPrice(CommandSourceStack source) {
+        if (!EconomyPermissions.hasAnyAdmin(source)) return 0;
+        EconomyManager eco = EconomyCraft.getManager(source.getServer());
+        ServerPlayer player = tryGetPlayer(source);
+        boolean wasRunning = eco.getAiPricingService().requestAbort();
+        if (wasRunning) {
+            reply(source, player, Component.literal("[EconomyCraft-AiPricing] Abort requested; run will stop before the next step.")
+                    .withStyle(ChatFormatting.YELLOW), false);
+            return 1;
+        }
+        reply(source, player, Component.literal("[EconomyCraft-AiPricing] No AI pricing run is currently in progress.")
+                .withStyle(ChatFormatting.GRAY), false);
+        return 0;
     }
 
     private static int showAiPriceStatus(CommandSourceStack source) {
@@ -1985,6 +2003,7 @@ public final class EconomyCommands {
             reply(source, player, Component.literal("• Last run #" + last.runId() + ": " + last.status()
                     + (last.dryRun() ? " (dry-run)" : "")
                     + ", steps=" + last.stepsUsed()
+                    + ", tokens=" + last.inputTokens() + "/" + last.outputTokens()
                     + ", proposals=" + last.auditCount()).withStyle(ChatFormatting.AQUA), false);
         }
         return 1;
@@ -2009,6 +2028,7 @@ public final class EconomyCommands {
             reply(source, player, Component.literal("• #" + run.runId() + " " + run.status()
                     + (run.dryRun() ? " [dry]" : "")
                     + " steps=" + run.stepsUsed()
+                    + " tokens=" + run.inputTokens() + "/" + run.outputTokens()
                     + " items=" + run.auditCount()
                     + (note.isEmpty() ? "" : " — " + note)).withStyle(ChatFormatting.GRAY), false);
             for (var audit : store.getRunAudit(run.runId())) {

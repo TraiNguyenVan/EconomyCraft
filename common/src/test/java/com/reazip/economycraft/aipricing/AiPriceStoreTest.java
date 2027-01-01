@@ -21,7 +21,7 @@ class AiPriceStoreTest {
             AiPriceStore store = new AiPriceStore(db);
             assertEquals(0, store.overrideCount());
 
-            var run = new RunRecord(1_000L, 2_000L, false, RunStatus.SUCCESS, 3, "Adjusted diamond", null);
+            var run = new RunRecord(1_000L, 2_000L, false, RunStatus.SUCCESS, 3, 420, 85, "Adjusted diamond", null);
             var audit = new AuditEntry("minecraft:diamond", 100L, 115L, 50L, 55L,
                     AuditOutcome.APPLIED, "P2P VWAP at 130", null);
             var override = new AiPriceOverride("minecraft:diamond", 115L, 55L, 2_000L, "P2P VWAP at 130");
@@ -40,6 +40,8 @@ class AiPriceStoreTest {
             assertEquals(1, runs.size());
             assertEquals(1, runs.get(0).auditCount());
             assertEquals(RunStatus.SUCCESS, runs.get(0).status());
+            assertEquals(420, runs.get(0).inputTokens());
+            assertEquals(85, runs.get(0).outputTokens());
 
             var audits = reloaded.getRunAudit(runId);
             assertEquals(1, audits.size());

@@ -46,6 +46,7 @@ public final class AiPricingService {
     private final AiPricingLlmClient llmClient;
     private final Path logsDir;
     private final AtomicBoolean running = new AtomicBoolean(false);
+    private final AtomicBoolean abortRequested = new AtomicBoolean(false);
     private volatile long lastScheduledCheckMs = 0L;
     private volatile long lastProcessedP2pMs = 0L;
 
@@ -61,6 +62,13 @@ public final class AiPricingService {
 
     public boolean isRunning() {
         return running.get();
+    }
+
+    /** Requests abort of the currently running loop (stops before the next step/tool execution). */
+    public boolean requestAbort() {
+        boolean wasRunning = running.get();
+        abortRequested.set(true);
+        return wasRunning;
     }
 
     public boolean isCircuitOpen() {
@@ -85,11 +93,12 @@ public final class AiPricingService {
                           @Nullable Consumer<RunOutcome> onComplete) {
         if (!running.compareAndSet(false, true)) {
             if (onComplete != null) {
-                onComplete.accept(new RunOutcome(-1L, RunStatus.SKIPPED, false, 0, 0,
+                onComplete.accept(new RunOutcome(-1L, RunStatus.SKIPPED, false, 0, 0, 0, 0,
                         "An AI pricing run is already in progress."));
             }
             return false;
         }
+        abortRequested.set(false);
 
         long startedAt = System.currentTimeMillis();
         EconomyConfig rootConfig = EconomyConfig.get();
@@ -97,13 +106,13 @@ public final class AiPricingService {
         AiPricingConfig.ResolvedEndpoint endpoint = config.resolveEndpoint(rootConfig.geminiGossip);
 
         if (!endpoint.hasCredentials()) {
-            finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0,
+            finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0, 0, 0,
                     null, "No LLM endpoint/key/model configured (check ai_pricing or gemini_gossip).",
                     List.of(), List.of(), 0L, onComplete);
             return true;
         }
         if (llmClient.isCircuitOpen()) {
-            finishRun(server, startedAt, config.dryRun(), RunStatus.CIRCUIT_OPEN, 0,
+            finishRun(server, startedAt, config.dryRun(), RunStatus.CIRCUIT_OPEN, 0, 0, 0,
                     null, "Circuit breaker is open after repeated LLM failures.",
                     List.of(), List.of(), 0L, onComplete);
             return true;
@@ -112,20 +121,27 @@ public final class AiPricingService {
         // Snapshot catalog prices and overrides on the server thread before entering async work.
         Map<String, BaseItemInfo> catalog = new LinkedHashMap<>();
         for (PriceRegistry.PriceEntry entry : eco.getPrices().allEntries()) {
+            boolean dynamicEnabled = eco.getPrices().isDynamicPricingEnabled(entry.category(), entry.dynamicPriceEnabled());
             boolean dynActive = eco.isDynamicPricingActive(entry.category(), entry.dynamicPriceEnabled());
             long effectiveBuy = eco.getEffectiveBuyPrice(entry);
             catalog.put(entry.key(), new BaseItemInfo(
-                    entry.key(), entry.unitBuy(), entry.unitSell(), dynActive, effectiveBuy));
+                    entry.key(), entry.unitBuy(), entry.unitSell(), dynamicEnabled, dynActive, effectiveBuy));
         }
         Map<String, AiPriceOverride> existingOverrides = store.snapshot();
         long cutoffMs = startedAt - TimeUnit.HOURS.toMillis(config.lookbackHours());
 
         TransactionLogReader.readSinceAsync(logsDir, cutoffMs, MAX_LOG_ENTRIES_PER_RUN)
                 .thenCompose(entries -> {
+                    if (abortRequested.get()) {
+                        return CompletableFuture.completedFuture(new LoopState(
+                                RunStatus.ABORTED, 0, 0, 0,
+                                "Run aborted before starting.", null,
+                                List.of(), List.of(), 0L));
+                    }
                     MarketSnapshot market = MarketHistoryAggregator.aggregate(entries, cutoffMs);
                     if (!force && (market.totalP2pTrades() == 0 || market.latestP2pTimestampMs() <= lastProcessedP2pMs)) {
                         return CompletableFuture.completedFuture(new LoopState(
-                                RunStatus.SKIPPED, 0,
+                                RunStatus.SKIPPED, 0, 0, 0,
                                 "No new P2P trades since the last run.", null,
                                 List.of(), List.of(), 0L));
                     }
@@ -137,12 +153,13 @@ public final class AiPricingService {
                 .whenComplete((state, error) -> {
                     if (error != null) {
                         Throwable cause = error.getCause() != null ? error.getCause() : error;
-                        finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0,
+                        finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0, 0, 0,
                                 null, cause.getMessage() != null ? cause.getMessage() : cause.toString(),
                                 List.of(), List.of(), 0L, onComplete);
                         return;
                     }
                     finishRun(server, startedAt, config.dryRun(), state.status(), state.stepsUsed(),
+                            state.inputTokens(), state.outputTokens(),
                             state.summary(), state.error(), state.audits(), state.updates(),
                             state.latestP2pMs(), onComplete);
                 });
@@ -150,9 +167,12 @@ public final class AiPricingService {
     }
 
     private CompletableFuture<LoopState> runStep(LoopContext ctx, List<ConversationTurn> history, int stepIndex) {
+        if (abortRequested.get()) {
+            return CompletableFuture.completedFuture(abortedState(ctx, stepIndex));
+        }
         if (stepIndex >= ctx.config.maxSteps()) {
             return CompletableFuture.completedFuture(new LoopState(
-                    RunStatus.SUCCESS, stepIndex,
+                    RunStatus.SUCCESS, stepIndex, ctx.inputTokens, ctx.outputTokens,
                     "Reached max_steps (" + ctx.config.maxSteps() + "). Accepted " + ctx.updates.size() + " change(s).",
                     null, List.copyOf(ctx.audits), List.copyOf(ctx.updates.values()),
                     ctx.market.latestP2pTimestampMs()));
@@ -161,9 +181,14 @@ public final class AiPricingService {
         return llmClient.sendTurn(ctx.endpoint, ctx.config.temperature(),
                         ctx.config.systemInstruction(), history, TOOL_SPECS)
                 .thenCompose(turn -> {
+                    ctx.inputTokens += turn.inputTokens();
+                    ctx.outputTokens += turn.outputTokens();
+                    if (abortRequested.get()) {
+                        return CompletableFuture.completedFuture(abortedState(ctx, stepIndex + 1));
+                    }
                     if (turn.error() != null) {
                         return CompletableFuture.completedFuture(new LoopState(
-                                RunStatus.ERROR, stepIndex + 1,
+                                RunStatus.ERROR, stepIndex + 1, ctx.inputTokens, ctx.outputTokens,
                                 null, turn.error(),
                                 List.copyOf(ctx.audits), List.copyOf(ctx.updates.values()), 0L));
                     }
@@ -173,7 +198,7 @@ public final class AiPricingService {
                                 ? turn.text().trim()
                                 : "Completed with " + ctx.updates.size() + " change(s).";
                         return CompletableFuture.completedFuture(new LoopState(
-                                RunStatus.SUCCESS, stepIndex + 1,
+                                RunStatus.SUCCESS, stepIndex + 1, ctx.inputTokens, ctx.outputTokens,
                                 summary, null,
                                 List.copyOf(ctx.audits), List.copyOf(ctx.updates.values()),
                                 ctx.market.latestP2pTimestampMs()));
@@ -184,6 +209,13 @@ public final class AiPricingService {
                     }
                     return runStep(ctx, history, stepIndex + 1);
                 });
+    }
+
+    private static LoopState abortedState(LoopContext ctx, int stepsUsed) {
+        return new LoopState(
+                RunStatus.ABORTED, stepsUsed, ctx.inputTokens, ctx.outputTokens,
+                "Run aborted by request or shutdown (" + ctx.updates.size() + " uncommitted change(s) discarded).",
+                null, List.copyOf(ctx.audits), List.of(), 0L);
     }
 
     private String executeTool(LoopContext ctx, ToolCall call) {
@@ -218,6 +250,7 @@ public final class AiPricingService {
             obj.addProperty("shop_sell_qty", s.shopSellQuantity());
             obj.addProperty("base_buy", info.baseBuy());
             obj.addProperty("base_sell", info.baseSell());
+            obj.addProperty("dynamic_price_enabled", info.dynamicEnabled());
             arr.add(obj);
         }
         JsonObject out = new JsonObject();
@@ -270,6 +303,7 @@ public final class AiPricingService {
                 if (ov != null && ov.buyPrice() != null) obj.addProperty("ai_buy_override", ov.buyPrice());
                 if (ov != null && ov.sellPrice() != null) obj.addProperty("ai_sell_override", ov.sellPrice());
                 obj.addProperty("current_effective_buy", info.effectiveBuy());
+                obj.addProperty("dynamic_price_enabled", info.dynamicEnabled());
                 obj.addProperty("dynamic_pricing_active", info.dynamicActive());
                 arr.add(obj);
             }
@@ -299,7 +333,7 @@ public final class AiPricingService {
         ItemMarketStats stats = ctx.market.items().get(key);
         AiPriceGuardrails.Proposal proposal = new AiPriceGuardrails.Proposal(key, newBuy, newSell, reason);
         AiPriceGuardrails.Evaluation eval = AiPriceGuardrails.evaluate(
-                proposal, info.baseBuy(), info.baseSell(), existing, stats,
+                proposal, info.baseBuy(), info.baseSell(), info.dynamicEnabled(), existing, stats,
                 ctx.config, ctx.updates.size(), ctx.nowMs);
 
         ctx.audits.add(new AuditEntry(
@@ -334,6 +368,8 @@ public final class AiPricingService {
             boolean dryRun,
             RunStatus status,
             int stepsUsed,
+            int inputTokens,
+            int outputTokens,
             @Nullable String summary,
             @Nullable String error,
             List<AuditEntry> audits,
@@ -345,23 +381,29 @@ public final class AiPricingService {
             try {
                 long finishedAt = System.currentTimeMillis();
                 List<AiPriceOverride> toCommit = (!dryRun && status == RunStatus.SUCCESS) ? updates : List.of();
-                RunRecord record = new RunRecord(startedAt, finishedAt, dryRun, status, stepsUsed, summary, error);
+                RunRecord record = new RunRecord(startedAt, finishedAt, dryRun, status, stepsUsed,
+                        inputTokens, outputTokens, summary, error);
                 long runId = store.recordRunAndApply(record, audits, toCommit);
                 if (status == RunStatus.SUCCESS && latestP2pMs > lastProcessedP2pMs) {
                     lastProcessedP2pMs = latestP2pMs;
                 }
                 if (status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN) {
-                    LOGGER.warn("[EconomyCraft-AiPricing] Run #{} finished with {}: {}", runId, status, error);
+                    LOGGER.warn("[EconomyCraft-AiPricing] Run #{} finished with {} (tokens={}/{}): {}",
+                            runId, status, inputTokens, outputTokens, error);
                 } else {
-                    LOGGER.info("[EconomyCraft-AiPricing] Run #{} finished ({}, dry_run={}, steps={}, proposals={}, applied={}): {}",
-                            runId, status, dryRun, stepsUsed, audits.size(), toCommit.size(), summary);
+                    LOGGER.info("[EconomyCraft-AiPricing] Run #{} finished ({}, dry_run={}, steps={}, tokens={}/{}, proposals={}, applied={}): {}",
+                            runId, status, dryRun, stepsUsed, inputTokens, outputTokens, audits.size(), toCommit.size(), summary);
                 }
                 if (onComplete != null) {
                     String msg = status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN
                             ? (error != null ? error : status.name())
                             : (summary != null ? summary : status.name());
-                    onComplete.accept(new RunOutcome(runId, status, dryRun, stepsUsed, updates.size(), msg));
+                    onComplete.accept(new RunOutcome(runId, status, dryRun, stepsUsed,
+                            inputTokens, outputTokens, updates.size(), msg));
                 }
+            } catch (IllegalStateException e) {
+                LOGGER.warn("[EconomyCraft-AiPricing] Skipping final record write (database closed during shutdown?): {}",
+                        e.getMessage());
             } finally {
                 running.set(false);
             }
@@ -475,7 +517,7 @@ public final class AiPricingService {
         return Math.round(value * 100.0) / 100.0;
     }
 
-    private record BaseItemInfo(String key, long baseBuy, long baseSell, boolean dynamicActive, long effectiveBuy) {}
+    private record BaseItemInfo(String key, long baseBuy, long baseSell, boolean dynamicEnabled, boolean dynamicActive, long effectiveBuy) {}
 
     private static final class LoopContext {
         final AiPricingConfig config;
@@ -486,6 +528,8 @@ public final class AiPricingService {
         final long nowMs;
         final List<AuditEntry> audits = new ArrayList<>();
         final Map<String, AiPriceOverride> updates = new LinkedHashMap<>();
+        int inputTokens = 0;
+        int outputTokens = 0;
 
         LoopContext(AiPricingConfig config, AiPricingConfig.ResolvedEndpoint endpoint,
                     Map<String, BaseItemInfo> catalog, Map<String, AiPriceOverride> existingOverrides,
@@ -502,6 +546,8 @@ public final class AiPricingService {
     private record LoopState(
             RunStatus status,
             int stepsUsed,
+            int inputTokens,
+            int outputTokens,
             @Nullable String summary,
             @Nullable String error,
             List<AuditEntry> audits,
@@ -514,6 +560,8 @@ public final class AiPricingService {
             RunStatus status,
             boolean dryRun,
             int stepsUsed,
+            int inputTokens,
+            int outputTokens,
             int proposedChanges,
             String message
     ) {}

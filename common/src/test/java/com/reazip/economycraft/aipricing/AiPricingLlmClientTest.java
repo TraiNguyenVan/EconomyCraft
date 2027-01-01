@@ -52,11 +52,17 @@ class AiPricingLlmClientTest {
                         }
                       }]
                     }
-                  }]
+                  }],
+                  "usage": {
+                    "prompt_tokens": 321,
+                    "completion_tokens": 45
+                  }
                 }
                 """;
         var parsed = AiPricingLlmClient.parseOpenAiResponse(resp);
         assertNull(parsed.error());
+        assertEquals(321, parsed.inputTokens());
+        assertEquals(45, parsed.outputTokens());
         assertEquals(1, parsed.toolCalls().size());
         assertEquals("call_abc", parsed.toolCalls().get(0).id());
         assertEquals("propose_price_change", parsed.toolCalls().get(0).name());
@@ -94,11 +100,17 @@ class AiPricingLlmClientTest {
                         "thoughtSignature": "sig_next"
                       }]
                     }
-                  }]
+                  }],
+                  "usageMetadata": {
+                    "promptTokenCount": 512,
+                    "candidatesTokenCount": 64
+                  }
                 }
                 """;
         var parsed = AiPricingLlmClient.parseGeminiResponse(resp);
         assertNull(parsed.error());
+        assertEquals(512, parsed.inputTokens());
+        assertEquals(64, parsed.outputTokens());
         assertEquals(1, parsed.toolCalls().size());
         assertEquals("sig_next", parsed.toolCalls().get(0).thoughtSignature());
         assertEquals(10, parsed.toolCalls().get(0).arguments().get("limit").getAsInt());

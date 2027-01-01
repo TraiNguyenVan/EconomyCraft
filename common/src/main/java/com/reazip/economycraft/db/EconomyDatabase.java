@@ -142,6 +142,8 @@ public final class EconomyDatabase implements AutoCloseable {
                 dry_run INTEGER NOT NULL,
                 status TEXT NOT NULL,
                 steps_used INTEGER NOT NULL,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0,
                 summary TEXT,
                 error TEXT
             );
@@ -472,16 +474,18 @@ public final class EconomyDatabase implements AutoCloseable {
         final long[] runId = {-1L};
         runInTransaction(() -> {
             try (PreparedStatement ps = connection.prepareStatement("""
-                    INSERT INTO ai_pricing_runs (started_at, finished_at, dry_run, status, steps_used, summary, error)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO ai_pricing_runs (started_at, finished_at, dry_run, status, steps_used, input_tokens, output_tokens, summary, error)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """, Statement.RETURN_GENERATED_KEYS)) {
                 ps.setLong(1, run.startedAt());
                 ps.setLong(2, run.finishedAt());
                 ps.setInt(3, run.dryRun() ? 1 : 0);
                 ps.setString(4, run.status().name());
                 ps.setInt(5, run.stepsUsed());
-                ps.setString(6, run.summary());
-                ps.setString(7, run.error());
+                ps.setInt(6, run.inputTokens());
+                ps.setInt(7, run.outputTokens());
+                ps.setString(8, run.summary());
+                ps.setString(9, run.error());
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
                     if (keys.next()) {
@@ -570,7 +574,7 @@ public final class EconomyDatabase implements AutoCloseable {
         List<com.reazip.economycraft.aipricing.AiPriceStore.RunSummary> out = new ArrayList<>();
         try (PreparedStatement ps = connection.prepareStatement("""
                 SELECT r.run_id, r.started_at, r.finished_at, r.dry_run, r.status, r.steps_used,
-                       r.summary, r.error, COUNT(a.id) AS audit_count
+                       r.input_tokens, r.output_tokens, r.summary, r.error, COUNT(a.id) AS audit_count
                 FROM ai_pricing_runs r
                 LEFT JOIN ai_pricing_audit a ON a.run_id = r.run_id
                 GROUP BY r.run_id
@@ -587,9 +591,11 @@ public final class EconomyDatabase implements AutoCloseable {
                             rs.getInt(4) != 0,
                             com.reazip.economycraft.aipricing.AiPriceStore.RunStatus.valueOf(rs.getString(5)),
                             rs.getInt(6),
-                            rs.getString(7),
-                            rs.getString(8),
-                            rs.getInt(9)
+                            rs.getInt(7),
+                            rs.getInt(8),
+                            rs.getString(9),
+                            rs.getString(10),
+                            rs.getInt(11)
                     ));
                 }
             }

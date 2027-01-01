@@ -377,7 +377,14 @@ public final class AiPricingLlmClient {
                 calls.add(new ToolCall(id, name, args));
             }
         }
-        return new TurnResult(text, List.copyOf(calls), null);
+        int inputTokens = 0;
+        int outputTokens = 0;
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            inputTokens = getIntOrZero(usage, "prompt_tokens");
+            outputTokens = getIntOrZero(usage, "completion_tokens");
+        }
+        return new TurnResult(text, List.copyOf(calls), null, inputTokens, outputTokens);
     }
 
     static TurnResult parseGeminiResponse(String body) {
@@ -411,7 +418,23 @@ public final class AiPricingLlmClient {
             }
         }
         String text = textBuf.isEmpty() ? null : textBuf.toString();
-        return new TurnResult(text, List.copyOf(calls), null);
+        int inputTokens = 0;
+        int outputTokens = 0;
+        if (root.has("usageMetadata") && root.get("usageMetadata").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usageMetadata");
+            inputTokens = getIntOrZero(usage, "promptTokenCount");
+            outputTokens = getIntOrZero(usage, "candidatesTokenCount");
+        }
+        return new TurnResult(text, List.copyOf(calls), null, inputTokens, outputTokens);
+    }
+
+    private static int getIntOrZero(JsonObject obj, String key) {
+        if (!obj.has(key) || obj.get(key).isJsonNull()) return 0;
+        try {
+            return Math.max(0, obj.get(key).getAsInt());
+        } catch (RuntimeException e) {
+            return 0;
+        }
     }
 
     public enum Role {
@@ -448,9 +471,15 @@ public final class AiPricingLlmClient {
         }
     }
 
-    public record TurnResult(@Nullable String text, List<ToolCall> toolCalls, @Nullable String error) {
+    public record TurnResult(
+            @Nullable String text,
+            List<ToolCall> toolCalls,
+            @Nullable String error,
+            int inputTokens,
+            int outputTokens
+    ) {
         static TurnResult error(String message) {
-            return new TurnResult(null, List.of(), message);
+            return new TurnResult(null, List.of(), message, 0, 0);
         }
     }
 }

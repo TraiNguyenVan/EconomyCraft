@@ -80,6 +80,7 @@ public final class AiPriceStore {
     public enum RunStatus {
         SUCCESS,
         SKIPPED,
+        ABORTED,
         ERROR,
         CIRCUIT_OPEN
     }
@@ -97,6 +98,8 @@ public final class AiPriceStore {
             boolean dryRun,
             RunStatus status,
             int stepsUsed,
+            int inputTokens,
+            int outputTokens,
             @Nullable String summary,
             @Nullable String error
     ) {}
@@ -108,6 +111,8 @@ public final class AiPriceStore {
             boolean dryRun,
             RunStatus status,
             int stepsUsed,
+            int inputTokens,
+            int outputTokens,
             @Nullable String summary,
             @Nullable String error,
             int auditCount

@@ -19,12 +19,16 @@ public final class AiPriceGuardrails {
             Proposal proposal,
             long baseBuy,
             long baseSell,
+            boolean dynamicPriceEnabled,
             @Nullable AiPriceOverride existing,
             @Nullable ItemMarketStats stats,
             AiPricingConfig config,
             int acceptedChangesSoFar,
             long nowMs
     ) {
+        if (!dynamicPriceEnabled) {
+            return Evaluation.rejected("Dynamic pricing is disabled for this item/category.");
+        }
         if (acceptedChangesSoFar >= config.maxChangesPerRun()) {
             return Evaluation.rejected("Run change limit reached (" + config.maxChangesPerRun() + ").");
         }

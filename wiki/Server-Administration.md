@@ -122,8 +122,9 @@ The market route is `GET /economycraft/v1/market`, which reads and never writes.
 | `/eco gossip memory inspect <villager-uuid> <player-uuid>` | Inspect stored memory for a villager and player. |
 | `/eco gossip memory clear <villager-uuid> <player-uuid>` | Clear stored memory for a villager and player. |
 | `/eco aiprice run` | Run an immediate AI market pricing cycle (even with no new P2P trades). |
-| `/eco aiprice status` | Show AI pricing config, resolved model, override count, and circuit-breaker status. |
-| `/eco aiprice history [limit]` | Show recent AI pricing runs and per-item audit entries. |
+| `/eco aiprice stop` | Request abort of an in-progress AI pricing run before its next step. |
+| `/eco aiprice status` | Show AI pricing config, resolved model, override count, circuit-breaker status, and last run tokens. |
+| `/eco aiprice history [limit]` | Show recent AI pricing runs (including token usage) and per-item audit entries. |
 | `/eco aiprice reset [market_key\|all]` | Clear one or all AI price overrides back to `prices.json` baselines. |
 | `/eco addmoney <targets> <amount>` | Give money to player accounts. |
 | `/eco setmoney <targets> <amount>` | Set player balances. |

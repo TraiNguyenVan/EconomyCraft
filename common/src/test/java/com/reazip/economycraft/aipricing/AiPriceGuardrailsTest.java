@@ -23,10 +23,20 @@ class AiPriceGuardrailsTest {
     }
 
     @Test
+    void rejectsItemWithDynamicPricingDisabled() {
+        var eval = AiPriceGuardrails.evaluate(
+                new AiPriceGuardrails.Proposal("minecraft:diamond", 110L, null, "pinned"),
+                100L, 50L, false, null, stats(5, 3), liveConfig(), 0, 10_000L);
+        assertFalse(eval.accepted());
+        assertEquals(AuditOutcome.REJECTED, eval.outcome());
+        assertTrue(eval.note().contains("Dynamic pricing is disabled"));
+    }
+
+    @Test
     void rejectsWashTradingBelowMinUniqueTraders() {
         var eval = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 110L, null, "spike"),
-                100L, 50L, null, stats(5, 1), liveConfig(), 0, 10_000L);
+                100L, 50L, true, null, stats(5, 1), liveConfig(), 0, 10_000L);
         assertFalse(eval.accepted());
         assertEquals(AuditOutcome.REJECTED, eval.outcome());
         assertTrue(eval.note().contains("unique traders"));
@@ -36,7 +46,7 @@ class AiPriceGuardrailsTest {
     void rejectsInsufficientTradeCount() {
         var eval = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 110L, null, "few"),
-                100L, 50L, null, stats(2, 2), liveConfig(), 0, 10_000L);
+                100L, 50L, true, null, stats(2, 2), liveConfig(), 0, 10_000L);
         assertFalse(eval.accepted());
         assertEquals(AuditOutcome.REJECTED, eval.outcome());
     }
@@ -46,13 +56,13 @@ class AiPriceGuardrailsTest {
         var recent = new AiPriceOverride("minecraft:diamond", 105L, 50L, 100_000L, "prev");
         var onCooldown = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 110L, null, "soon"),
-                100L, 50L, recent, stats(5, 3), liveConfig(), 0, 100_000L + 60_000L);
+                100L, 50L, true, recent, stats(5, 3), liveConfig(), 0, 100_000L + 60_000L);
         assertFalse(onCooldown.accepted());
         assertTrue(onCooldown.note().contains("cooldown"));
 
         var capped = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 110L, null, "cap"),
-                100L, 50L, null, stats(5, 3), liveConfig(), 2, 100_000L);
+                100L, 50L, true, null, stats(5, 3), liveConfig(), 2, 100_000L);
         assertFalse(capped.accepted());
         assertTrue(capped.note().contains("limit"));
     }
@@ -61,7 +71,7 @@ class AiPriceGuardrailsTest {
     void clampsPercentStepAndEnforcesSellSpread() {
         var eval = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 200L, 115L, "high demand"),
-                100L, 100L, null, stats(6, 3), liveConfig(), 0, 10_000L);
+                100L, 100L, true, null, stats(6, 3), liveConfig(), 0, 10_000L);
         assertTrue(eval.accepted());
         assertEquals(AuditOutcome.CLAMPED_AND_APPLIED, eval.outcome());
         // 100 * 1.15 = 115 max buy step; max sell = floor(115 * 0.90) = 103
@@ -74,7 +84,7 @@ class AiPriceGuardrailsTest {
         AiPricingConfig dry = AiPricingConfig.createDefault();
         var eval = AiPriceGuardrails.evaluate(
                 new AiPriceGuardrails.Proposal("minecraft:diamond", 110L, null, "test"),
-                100L, 50L, null, stats(5, 3), dry, 0, 10_000L);
+                100L, 50L, true, null, stats(5, 3), dry, 0, 10_000L);
         assertTrue(eval.accepted());
         assertEquals(AuditOutcome.DRY_RUN, eval.outcome());
         assertEquals(110L, eval.newBuy());
