@@ -69,10 +69,14 @@ public record AiPricingConfig(
             "top overpriced/underpriced items, and /shop vs /sell imbalances).\n" +
             "2. Use query_market_stats to filter and rank candidates (e.g. eligible_only=true, sorted by gap_pct " +
             "or shop_imbalance) without reading raw rows.\n" +
-            "3. Call analyze_items on your shortlist to inspect outlier-resistant trimmed mean, IQR/outlier count, " +
-            "volatility, price trend, and exact feasible integer bounds.\n" +
-            "4. Use get_item_transactions only to spot-check items flagged with outliers or unusual spikes.\n" +
-            "5. Call propose_price_change only when evidence justifies moving an eligible item's buy and/or sell price. " +
+            "3. Call analyze_items on your shortlist to inspect outlier-resistant trimmed_mean, recent_half_vwap, " +
+            "IQR/outlier_count, volatility_pct, trend_pct, unique_pairs, top_pair_share_pct, and exact feasible_bounds.\n" +
+            "4. Call get_item_transactions before proposing whenever unique_traders <= 2, top_pair_share_pct >= 60, " +
+            "outlier_count > 0, |trend_pct| > 25, or |gap_pct| > 50. Reject ping-pong wash trading between the same pair " +
+            "of traders and fading pump-and-dump spikes whose recent_half_vwap has reverted near current prices.\n" +
+            "5. Anchor proposals on recent_half_vwap (when |trend_pct| > 25) and trimmed_mean (when outlier_count > 0). " +
+            "Do not max out +/-15% when the gap is smaller, and do not move sell when buy is already aligned with no demand. " +
+            "ALWAYS call propose_price_change for each recommended change — even when dry_run=true (the server safely suppresses DB writes). " +
             "If a proposal is clamped or rejected by guardrails, adapt or leave the item alone.\n" +
             "6. Finish with a concise plain-text summary (1-3 sentences) of what you changed and why.";
 

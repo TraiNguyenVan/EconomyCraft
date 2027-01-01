@@ -119,5 +119,24 @@ class MarketAnalyticsTest {
         var diag = MarketAnalytics.diagnose(item, null, stats, cfg(), 6000L);
         assertEquals(0.0, diag.iqr(), 1e-9);
         assertEquals(1, diag.outlierCount());
+        assertEquals(5, diag.uniquePairs());
+        assertEquals(20.0, diag.topPairSharePct(), 1e-6);
+        assertTrue(diag.recentHalfVwap() > 200.0);
+    }
+
+    @Test
+    void detectsTwoPlayerPingPongWashTradingConcentration() {
+        List<AnonymizedTrade> pingPong = List.of(
+                new AnonymizedTrade(1000L, "P2P", "auction", 1, 400, 400.0, "trader_1", "trader_2"),
+                new AnonymizedTrade(2000L, "P2P", "auction", 1, 400, 400.0, "trader_2", "trader_1"),
+                new AnonymizedTrade(3000L, "P2P", "auction", 1, 400, 400.0, "trader_1", "trader_2"),
+                new AnonymizedTrade(4000L, "P2P", "auction", 1, 400, 400.0, "trader_2", "trader_1")
+        );
+        var item = new CatalogItem("minecraft:gold_ingot", "ores", 40, 20, true, true, 40);
+        var stats = new ItemMarketStats("minecraft:gold_ingot", 4, 4, 2, 2, 2, 400.0, 400.0, 400.0, 400.0, 0, 0, 4000L, pingPong);
+        var diag = MarketAnalytics.diagnose(item, null, stats, cfg(), 5000L);
+        assertEquals(1, diag.uniquePairs());
+        assertEquals(100.0, diag.topPairSharePct(), 1e-6);
+        assertEquals(400.0, diag.recentHalfVwap(), 1e-6);
     }
 }

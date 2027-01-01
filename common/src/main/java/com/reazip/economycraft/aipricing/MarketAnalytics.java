@@ -62,6 +62,9 @@ public final class MarketAnalytics {
             int outlierCount,
             double volatilityPct,
             double trendPct,
+            double recentHalfVwap,
+            int uniquePairs,
+            double topPairSharePct,
             long shopBuyQty,
             long shopSellQty,
             double shopImbalance,
@@ -175,6 +178,9 @@ public final class MarketAnalytics {
                 dist.outlierCount(),
                 dist.volatilityPct(),
                 dist.trendPct(),
+                dist.recentHalfVwap(),
+                dist.uniquePairs(),
+                dist.topPairSharePct(),
                 shopBuy,
                 shopSell,
                 shopImbalance,
@@ -333,9 +339,12 @@ public final class MarketAnalytics {
             double iqr,
             int outlierCount,
             double volatilityPct,
-            double trendPct
+            double trendPct,
+            double recentHalfVwap,
+            int uniquePairs,
+            double topPairSharePct
     ) {
-        static final TradeDistribution EMPTY = new TradeDistribution(0.0, 0.0, 0.0, 0.0, 0, 0.0, 0.0);
+        static final TradeDistribution EMPTY = new TradeDistribution(0.0, 0.0, 0.0, 0.0, 0, 0.0, 0.0, 0.0, 0, 0.0);
     }
 
     private static TradeDistribution computeDistribution(List<AnonymizedTrade> recentTrades) {
@@ -383,20 +392,40 @@ public final class MarketAnalytics {
         double stdDev = Math.sqrt(varSum / n);
         double volatilityPct = mean > 0.0 ? (stdDev / mean) * 100.0 : 0.0;
 
-        // Trend: compare newer half VWAP vs older half VWAP when >= 2 P2P trades exist.
+        // Trend & recent-half VWAP: compare newer half VWAP vs older half VWAP when >= 2 P2P trades exist.
         double trendPct = 0.0;
+        double recentHalfVwap = 0.0;
         if (p2p.size() >= 2) {
             List<AnonymizedTrade> chrono = new ArrayList<>(p2p);
             chrono.sort(Comparator.comparingLong(AnonymizedTrade::timestampMs));
             int mid = chrono.size() / 2;
             double oldAvg = weightedMean(chrono.subList(0, mid));
             double newAvg = weightedMean(chrono.subList(mid, chrono.size()));
+            recentHalfVwap = newAvg;
             if (oldAvg > 0.0) {
                 trendPct = ((newAvg - oldAvg) / oldAvg) * 100.0;
             }
+        } else {
+            recentHalfVwap = p2p.get(0).unitPrice();
         }
 
-        return new TradeDistribution(trimmedMean, q1, q3, iqr, outliers, volatilityPct, trendPct);
+        // Unordered trader-pair concentration detects A<->B ping-pong wash trading even when unique_traders == 2.
+        Map<String, Integer> pairCounts = new HashMap<>();
+        for (AnonymizedTrade t : p2p) {
+            String a = t.actor() != null ? t.actor() : "unknown";
+            String b = t.counterparty() != null ? t.counterparty() : "unknown";
+            String pairKey = a.compareTo(b) <= 0 ? a + "|" + b : b + "|" + a;
+            pairCounts.merge(pairKey, 1, Integer::sum);
+        }
+        int uniquePairs = pairCounts.size();
+        int maxPair = 0;
+        for (int c : pairCounts.values()) {
+            if (c > maxPair) maxPair = c;
+        }
+        double topPairSharePct = p2p.isEmpty() ? 0.0 : ((double) maxPair / p2p.size()) * 100.0;
+
+        return new TradeDistribution(trimmedMean, q1, q3, iqr, outliers, volatilityPct, trendPct,
+                recentHalfVwap, uniquePairs, topPairSharePct);
     }
 
     private static double weightedMean(List<AnonymizedTrade> trades) {

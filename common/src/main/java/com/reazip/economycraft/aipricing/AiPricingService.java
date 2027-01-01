@@ -354,6 +354,9 @@ public final class AiPricingService {
         obj.addProperty("outlier_count", d.outlierCount());
         obj.addProperty("volatility_pct", round2(d.volatilityPct()));
         obj.addProperty("trend_pct", round2(d.trendPct()));
+        obj.addProperty("recent_half_vwap", round2(d.recentHalfVwap()));
+        obj.addProperty("unique_pairs", d.uniquePairs());
+        obj.addProperty("top_pair_share_pct", round2(d.topPairSharePct()));
         obj.addProperty("shop_buy_qty", d.shopBuyQty());
         obj.addProperty("shop_sell_qty", d.shopSellQty());
         obj.addProperty("shop_imbalance", round2(d.shopImbalance()));
@@ -614,6 +617,9 @@ public final class AiPricingService {
                 + ", min_trade_count=" + config.minTradeCount()
                 + ", min_buy_sell_spread=" + Math.round(config.minBuySellSpread() * 100) + "%"
                 + ", dry_run=" + config.dryRun() + ". "
+                + (config.dryRun()
+                        ? "Even with dry_run=true, ALWAYS call propose_price_change for each change you recommend (the server logs simulated proposals without altering live prices). "
+                        : "")
                 + "Start by calling get_market_overview.";
     }
 
