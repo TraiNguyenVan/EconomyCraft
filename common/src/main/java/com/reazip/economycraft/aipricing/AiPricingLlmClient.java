@@ -348,11 +348,20 @@ public final class AiPricingLlmClient {
             return TurnResult.error("OpenAI response had no choices.");
         }
         JsonObject choice = choices.get(0).getAsJsonObject();
+        int inputTokens = 0;
+        int outputTokens = 0;
+        if (root.has("usage") && root.get("usage").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usage");
+            inputTokens = getIntOrZero(usage, "prompt_tokens");
+            outputTokens = getIntOrZero(usage, "completion_tokens");
+        }
         String finishReason = choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()
                 ? choice.get("finish_reason").getAsString()
                 : null;
         if ("length".equalsIgnoreCase(finishReason)) {
-            return TurnResult.error("OpenAI response truncated at max_tokens (" + MAX_OUTPUT_TOKENS + ").");
+            return new TurnResult(null, List.of(),
+                    "OpenAI response truncated at max_tokens (" + MAX_OUTPUT_TOKENS + ").",
+                    inputTokens, outputTokens);
         }
         JsonObject message = choice.getAsJsonObject("message");
         if (message == null) {
@@ -386,13 +395,6 @@ public final class AiPricingLlmClient {
                 calls.add(new ToolCall(id, name, args));
             }
         }
-        int inputTokens = 0;
-        int outputTokens = 0;
-        if (root.has("usage") && root.get("usage").isJsonObject()) {
-            JsonObject usage = root.getAsJsonObject("usage");
-            inputTokens = getIntOrZero(usage, "prompt_tokens");
-            outputTokens = getIntOrZero(usage, "completion_tokens");
-        }
         return new TurnResult(text, List.copyOf(calls), null, inputTokens, outputTokens);
     }
 
@@ -403,11 +405,20 @@ public final class AiPricingLlmClient {
             return TurnResult.error("Gemini response had no candidates.");
         }
         JsonObject candidate = candidates.get(0).getAsJsonObject();
+        int inputTokens = 0;
+        int outputTokens = 0;
+        if (root.has("usageMetadata") && root.get("usageMetadata").isJsonObject()) {
+            JsonObject usage = root.getAsJsonObject("usageMetadata");
+            inputTokens = getIntOrZero(usage, "promptTokenCount");
+            outputTokens = getIntOrZero(usage, "candidatesTokenCount");
+        }
         String finishReason = candidate.has("finishReason") && !candidate.get("finishReason").isJsonNull()
                 ? candidate.get("finishReason").getAsString()
                 : null;
         if ("MAX_TOKENS".equalsIgnoreCase(finishReason)) {
-            return TurnResult.error("Gemini response truncated at maxOutputTokens (" + MAX_OUTPUT_TOKENS + ").");
+            return new TurnResult(null, List.of(),
+                    "Gemini response truncated at maxOutputTokens (" + MAX_OUTPUT_TOKENS + ").",
+                    inputTokens, outputTokens);
         }
         JsonObject content = candidate.getAsJsonObject("content");
         if (content == null || !content.has("parts")) {
@@ -434,13 +445,6 @@ public final class AiPricingLlmClient {
             }
         }
         String text = textBuf.isEmpty() ? null : textBuf.toString();
-        int inputTokens = 0;
-        int outputTokens = 0;
-        if (root.has("usageMetadata") && root.get("usageMetadata").isJsonObject()) {
-            JsonObject usage = root.getAsJsonObject("usageMetadata");
-            inputTokens = getIntOrZero(usage, "promptTokenCount");
-            outputTokens = getIntOrZero(usage, "candidatesTokenCount");
-        }
         return new TurnResult(text, List.copyOf(calls), null, inputTokens, outputTokens);
     }
 

@@ -104,4 +104,20 @@ class MarketAnalyticsTest {
         assertFalse(cDiag.feasibleBounds().canBuyMove());
         assertFalse(cDiag.feasibleBounds().canSellMove());
     }
+
+    @Test
+    void detectsOutliersEvenWhenIqrIsZero() {
+        List<AnonymizedTrade> flatWithSpike = List.of(
+                new AnonymizedTrade(1000L, "P2P", "auction", 1, 100, 100.0, "a", "b"),
+                new AnonymizedTrade(2000L, "P2P", "auction", 1, 100, 100.0, "c", "d"),
+                new AnonymizedTrade(3000L, "P2P", "auction", 1, 100, 100.0, "a", "d"),
+                new AnonymizedTrade(4000L, "P2P", "auction", 1, 100, 100.0, "b", "c"),
+                new AnonymizedTrade(5000L, "P2P", "auction", 1, 1000, 1000.0, "e", "f")
+        );
+        var item = new CatalogItem("minecraft:diamond", "ores", 100, 50, true, true, 100);
+        var stats = new ItemMarketStats("minecraft:diamond", 5, 5, 3, 3, 6, 280.0, 100.0, 100.0, 1000.0, 0, 0, 5000L, flatWithSpike);
+        var diag = MarketAnalytics.diagnose(item, null, stats, cfg(), 6000L);
+        assertEquals(0.0, diag.iqr(), 1e-9);
+        assertEquals(1, diag.outlierCount());
+    }
 }

@@ -119,15 +119,19 @@ class AiPricingLlmClientTest {
 
     @Test
     void reportsTruncationErrorWhenOutputLimitHit() {
-        String openAi = "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":null}}]}";
+        String openAi = "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":null}}],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":32000}}";
         var r1 = AiPricingLlmClient.parseOpenAiResponse(openAi);
         assertNotNull(r1.error());
         assertTrue(r1.error().contains("truncated"));
+        assertEquals(120, r1.inputTokens());
+        assertEquals(32000, r1.outputTokens());
 
-        String gemini = "{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[]}}]}";
+        String gemini = "{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[]}}],\"usageMetadata\":{\"promptTokenCount\":95,\"candidatesTokenCount\":32000}}";
         var r2 = AiPricingLlmClient.parseGeminiResponse(gemini);
         assertNotNull(r2.error());
         assertTrue(r2.error().contains("truncated"));
+        assertEquals(95, r2.inputTokens());
+        assertEquals(32000, r2.outputTokens());
     }
 
     @Test

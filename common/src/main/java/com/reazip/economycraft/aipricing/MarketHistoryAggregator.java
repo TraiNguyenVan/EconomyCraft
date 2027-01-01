@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  */
 public final class MarketHistoryAggregator {
     private static final Pattern LEADING_QTY = Pattern.compile("^\\s*(\\d+)x\\s+");
-    private static final int MAX_RECENT_PER_ITEM = 40;
+    private static final int MAX_RECENT_PER_ITEM = 200;
 
     private MarketHistoryAggregator() {}
 

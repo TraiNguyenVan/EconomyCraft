@@ -112,7 +112,7 @@ public final class MarketAnalytics {
                 ? (double) (shopBuy - shopSell) / (shopBuy + shopSell)
                 : 0.0;
 
-        double refPrice = currentBuy > 0 ? currentBuy : currentSell;
+        double refPrice = item.effectiveBuy() > 0 ? item.effectiveBuy() : (currentBuy > 0 ? currentBuy : currentSell);
         double gapPct = (refPrice > 0 && vwap > 0) ? ((vwap - refPrice) / refPrice) * 100.0 : 0.0;
 
         TradeDistribution dist = stats == null ? TradeDistribution.EMPTY : computeDistribution(stats.recentTrades());
@@ -141,6 +141,14 @@ public final class MarketAnalytics {
         Long maxSellAtBuyMax = (buyMax != null && sellBounds != null)
                 ? AiPriceGuardrails.maxSellForBuy(buyMax, config.minBuySellSpread())
                 : null;
+
+        // When both buy and sell exist, ensure at least one feasible changed pair satisfies min_buy_sell_spread.
+        if (buyMin != null && buyMax != null && sellMin != null && sellMax != null && maxSellAtBuyMax != null) {
+            if (maxSellAtBuyMax < sellMin || maxSellAtBuyMax < 1L) {
+                canBuyMove = false;
+                canSellMove = false;
+            }
+        }
 
         FeasibleBounds feasible = new FeasibleBounds(
                 buyMin, buyMax, sellMin, sellMax, canBuyMove, canSellMove, maxSellAtBuyMin, maxSellAtBuyMax);
@@ -356,7 +364,7 @@ public final class MarketAnalytics {
         double q3 = percentile(sorted, 0.75);
         double iqr = Math.max(0.0, q3 - q1);
         int outliers = 0;
-        if (n >= 4 && iqr > 0.0) {
+        if (n >= 4) {
             double lo = q1 - 1.5 * iqr;
             double hi = q3 + 1.5 * iqr;
             for (double v : sorted) {

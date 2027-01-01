@@ -122,19 +122,20 @@ public final class AiPricingService {
         AiPricingConfig.ResolvedEndpoint endpoint = config.resolveEndpoint(rootConfig.geminiGossip);
 
         if (!endpoint.hasCredentials()) {
-            finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0, 0, 0,
+            finishRun(server, eco, null, startedAt, config.dryRun(), RunStatus.ERROR, 0, 0, 0,
                     null, "No LLM endpoint/key/model configured (check ai_pricing or gemini_gossip).",
                     List.of(), List.of(), 0L, onComplete);
             return true;
         }
         if (llmClient.isCircuitOpen()) {
-            finishRun(server, startedAt, config.dryRun(), RunStatus.CIRCUIT_OPEN, 0, 0, 0,
+            finishRun(server, eco, null, startedAt, config.dryRun(), RunStatus.CIRCUIT_OPEN, 0, 0, 0,
                     null, "Circuit breaker is open after repeated LLM failures.",
                     List.of(), List.of(), 0L, onComplete);
             return true;
         }
 
-        // Snapshot catalog prices and overrides on the server thread before entering async work.
+        // Snapshot catalog prices, revision, and overrides on the server thread before entering async work.
+        final long startCatalogRevision = eco.getPrices().revision();
         Map<String, MarketAnalytics.CatalogItem> catalog = new LinkedHashMap<>();
         for (PriceRegistry.PriceEntry entry : eco.getPrices().allEntries()) {
             boolean dynamicEnabled = eco.getPrices().isDynamicPricingEnabled(entry.category(), entry.dynamicPriceEnabled());
@@ -170,12 +171,12 @@ public final class AiPricingService {
                 .whenComplete((state, error) -> {
                     if (error != null) {
                         Throwable cause = error.getCause() != null ? error.getCause() : error;
-                        finishRun(server, startedAt, config.dryRun(), RunStatus.ERROR, 0, 0, 0,
+                        finishRun(server, eco, startCatalogRevision, startedAt, config.dryRun(), RunStatus.ERROR, 0, 0, 0,
                                 null, cause.getMessage() != null ? cause.getMessage() : cause.toString(),
                                 List.of(), List.of(), 0L, onComplete);
                         return;
                     }
-                    finishRun(server, startedAt, config.dryRun(), state.status(), state.stepsUsed(),
+                    finishRun(server, eco, startCatalogRevision, startedAt, config.dryRun(), state.status(), state.stepsUsed(),
                             state.inputTokens(), state.outputTokens(),
                             state.summary(), state.error(), state.audits(), state.updates(),
                             state.latestP2pMs(), onComplete);
@@ -518,6 +519,8 @@ public final class AiPricingService {
 
     private void finishRun(
             MinecraftServer server,
+            EconomyManager eco,
+            @Nullable Long expectedCatalogRevision,
             long startedAt,
             boolean dryRun,
             RunStatus status,
@@ -537,29 +540,41 @@ public final class AiPricingService {
                     LOGGER.info("[EconomyCraft-AiPricing] Discarding completion from retired pricing service.");
                     return;
                 }
+                RunStatus finalStatus = status;
+                String finalSummary = summary;
+                String finalError = error;
+                if (finalStatus == RunStatus.SUCCESS && abortRequested.get()) {
+                    finalStatus = RunStatus.ABORTED;
+                    finalSummary = "Run aborted before committing updates.";
+                } else if (finalStatus == RunStatus.SUCCESS
+                        && expectedCatalogRevision != null
+                        && eco.getPrices().revision() != expectedCatalogRevision) {
+                    finalStatus = RunStatus.ABORTED;
+                    finalSummary = "Catalog prices changed while run was in flight; pending updates discarded.";
+                }
                 long finishedAt = System.currentTimeMillis();
-                List<AiPriceOverride> toCommit = (!dryRun && status == RunStatus.SUCCESS) ? updates : List.of();
+                List<AiPriceOverride> toCommit = (!dryRun && finalStatus == RunStatus.SUCCESS) ? updates : List.of();
                 List<AuditEntry> persistedAudits = (toCommit.isEmpty() && !dryRun)
-                        ? downgradeUncommittedAudits(audits, status)
+                        ? downgradeUncommittedAudits(audits, finalStatus)
                         : audits;
-                RunRecord record = new RunRecord(startedAt, finishedAt, dryRun, status, stepsUsed,
-                        inputTokens, outputTokens, summary, error);
+                RunRecord record = new RunRecord(startedAt, finishedAt, dryRun, finalStatus, stepsUsed,
+                        inputTokens, outputTokens, finalSummary, finalError);
                 long runId = store.recordRunAndApply(record, persistedAudits, toCommit);
-                if (status == RunStatus.SUCCESS && latestP2pMs > lastProcessedP2pMs) {
+                if (finalStatus == RunStatus.SUCCESS && latestP2pMs > lastProcessedP2pMs) {
                     lastProcessedP2pMs = latestP2pMs;
                 }
-                if (status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN) {
+                if (finalStatus == RunStatus.ERROR || finalStatus == RunStatus.CIRCUIT_OPEN) {
                     LOGGER.warn("[EconomyCraft-AiPricing] Run #{} finished with {} (tokens={}/{}): {}",
-                            runId, status, inputTokens, outputTokens, error);
+                            runId, finalStatus, inputTokens, outputTokens, finalError);
                 } else {
                     LOGGER.info("[EconomyCraft-AiPricing] Run #{} finished ({}, dry_run={}, steps={}, tokens={}/{}, proposals={}, applied={}): {}",
-                            runId, status, dryRun, stepsUsed, inputTokens, outputTokens, persistedAudits.size(), toCommit.size(), summary);
+                            runId, finalStatus, dryRun, stepsUsed, inputTokens, outputTokens, persistedAudits.size(), toCommit.size(), finalSummary);
                 }
                 if (onComplete != null) {
-                    String msg = status == RunStatus.ERROR || status == RunStatus.CIRCUIT_OPEN
-                            ? (error != null ? error : status.name())
-                            : (summary != null ? summary : status.name());
-                    onComplete.accept(new RunOutcome(runId, status, dryRun, stepsUsed,
+                    String msg = finalStatus == RunStatus.ERROR || finalStatus == RunStatus.CIRCUIT_OPEN
+                            ? (finalError != null ? finalError : finalStatus.name())
+                            : (finalSummary != null ? finalSummary : finalStatus.name());
+                    onComplete.accept(new RunOutcome(runId, finalStatus, dryRun, stepsUsed,
                             inputTokens, outputTokens, toCommit.size(), msg));
                 }
             } catch (IllegalStateException e) {
