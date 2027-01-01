@@ -34,6 +34,7 @@ class AiPricingLlmClientTest {
         String req = AiPricingLlmClient.buildOpenAiRequest("gpt-4o-mini", 0.2, "sys", history, sampleTools());
         JsonObject root = JsonParser.parseString(req).getAsJsonObject();
         assertEquals("gpt-4o-mini", root.get("model").getAsString());
+        assertEquals(32_000, root.get("max_tokens").getAsInt());
         assertEquals(4, root.getAsJsonArray("messages").size());
         assertEquals("tool", root.getAsJsonArray("messages").get(3).getAsJsonObject().get("role").getAsString());
         assertEquals(1, root.getAsJsonArray("tools").size());
@@ -114,6 +115,19 @@ class AiPricingLlmClientTest {
         assertEquals(1, parsed.toolCalls().size());
         assertEquals("sig_next", parsed.toolCalls().get(0).thoughtSignature());
         assertEquals(10, parsed.toolCalls().get(0).arguments().get("limit").getAsInt());
+    }
+
+    @Test
+    void reportsTruncationErrorWhenOutputLimitHit() {
+        String openAi = "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"role\":\"assistant\",\"content\":null}}]}";
+        var r1 = AiPricingLlmClient.parseOpenAiResponse(openAi);
+        assertNotNull(r1.error());
+        assertTrue(r1.error().contains("truncated"));
+
+        String gemini = "{\"candidates\":[{\"finishReason\":\"MAX_TOKENS\",\"content\":{\"parts\":[]}}]}";
+        var r2 = AiPricingLlmClient.parseGeminiResponse(gemini);
+        assertNotNull(r2.error());
+        assertTrue(r2.error().contains("truncated"));
     }
 
     @Test

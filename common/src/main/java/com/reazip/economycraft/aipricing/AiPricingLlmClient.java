@@ -146,6 +146,8 @@ public final class AiPricingLlmClient {
                 });
     }
 
+    static final int MAX_OUTPUT_TOKENS = 32_000;
+
     static String buildOpenAiRequest(
             String model,
             double temperature,
@@ -156,7 +158,7 @@ public final class AiPricingLlmClient {
         JsonObject root = new JsonObject();
         root.addProperty("model", model);
         root.addProperty("temperature", Math.clamp(temperature, 0.0, 1.5));
-        root.addProperty("max_tokens", 2048);
+        root.addProperty("max_tokens", MAX_OUTPUT_TOKENS);
 
         JsonArray messages = new JsonArray();
         JsonObject sys = new JsonObject();
@@ -242,7 +244,7 @@ public final class AiPricingLlmClient {
 
         JsonObject genConfig = new JsonObject();
         genConfig.addProperty("temperature", Math.clamp(temperature, 0.0, 1.5));
-        genConfig.addProperty("maxOutputTokens", 2048);
+        genConfig.addProperty("maxOutputTokens", MAX_OUTPUT_TOKENS);
         root.add("generationConfig", genConfig);
 
         if (!tools.isEmpty()) {
@@ -345,7 +347,14 @@ public final class AiPricingLlmClient {
         if (choices == null || choices.isEmpty()) {
             return TurnResult.error("OpenAI response had no choices.");
         }
-        JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+        JsonObject choice = choices.get(0).getAsJsonObject();
+        String finishReason = choice.has("finish_reason") && !choice.get("finish_reason").isJsonNull()
+                ? choice.get("finish_reason").getAsString()
+                : null;
+        if ("length".equalsIgnoreCase(finishReason)) {
+            return TurnResult.error("OpenAI response truncated at max_tokens (" + MAX_OUTPUT_TOKENS + ").");
+        }
+        JsonObject message = choice.getAsJsonObject("message");
         if (message == null) {
             return TurnResult.error("OpenAI response had no message.");
         }
@@ -393,7 +402,14 @@ public final class AiPricingLlmClient {
         if (candidates == null || candidates.isEmpty()) {
             return TurnResult.error("Gemini response had no candidates.");
         }
-        JsonObject content = candidates.get(0).getAsJsonObject().getAsJsonObject("content");
+        JsonObject candidate = candidates.get(0).getAsJsonObject();
+        String finishReason = candidate.has("finishReason") && !candidate.get("finishReason").isJsonNull()
+                ? candidate.get("finishReason").getAsString()
+                : null;
+        if ("MAX_TOKENS".equalsIgnoreCase(finishReason)) {
+            return TurnResult.error("Gemini response truncated at maxOutputTokens (" + MAX_OUTPUT_TOKENS + ").");
+        }
+        JsonObject content = candidate.getAsJsonObject("content");
         if (content == null || !content.has("parts")) {
             return TurnResult.error("Gemini response had no content parts.");
         }
